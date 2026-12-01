@@ -1,10 +1,9 @@
 package tcpecho.example;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import tcpecho.api.MsgApi;
 import tcpecho.api.SendResult;
 import tcpecho.common.Config;
+import tcpecho.common.Message;
 
 import java.io.IOException;
 
@@ -19,13 +18,9 @@ public class Client {
                     "Liczba wiadomości musi być dodatnia");
         }
 
-        ObjectMapper mapper = new ObjectMapper();
-
         try (MsgApi api = new MsgApi(Config.HOST, Config.PORT)) {
             for (int i = 1; i <= count; i++) {
-                JsonNode message = mapper.createObjectNode()
-                        .put("sender", "Administrator")
-                        .put("message", "Wiadomość " + i);
+                Message message = new Message("Wiadomość " + i);
 
                 SendResult result = api.send(message);
 
@@ -35,11 +30,11 @@ public class Client {
                                     + result.errorMessage());
                 }
 
-                JsonNode answer = api.receive();
+                Message answer = api.receive();
 
                 if (!message.equals(answer)) {
                     throw new IOException(
-                            "Niepoprawna odpowiedź serwera");
+                            "Niepoprawna odpowiедź serwera");
                 }
 
                 System.out.println(

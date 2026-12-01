@@ -1,7 +1,7 @@
 package tcpecho.api;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import tcpecho.common.JsonConnection;
+import tcpecho.common.Message;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -26,7 +26,7 @@ public class MsgApi implements AutoCloseable {
         }
     }
 
-    public SendResult send(JsonNode message) {
+    public SendResult send(Message message) {
         if (message == null) {
             return new SendResult(
                     SendResult.Code.INVALID_MESSAGE,
@@ -44,8 +44,8 @@ public class MsgApi implements AutoCloseable {
         }
     }
 
-    public JsonNode receive() throws IOException {
-        JsonNode message = connection.read();
+    public Message receive() throws IOException {
+        Message message = connection.read();
 
         if (message == null) {
             throw new EOFException(

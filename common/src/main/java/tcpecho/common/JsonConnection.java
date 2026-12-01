@@ -24,11 +24,17 @@ public class JsonConnection implements AutoCloseable {
                 socket.getOutputStream(), StandardCharsets.UTF_8);
     }
 
-    public JsonNode read() throws IOException {
-        return mapper.readTree(parser);
+    public Message read() throws IOException {
+        JsonNode node = mapper.readTree(parser);
+
+        if (node == null) {
+            return null;
+        }
+
+        return mapper.treeToValue(node, Message.class);
     }
 
-    public void send(JsonNode message) throws IOException {
+    public void send(Message message) throws IOException {
         output.write(mapper.writeValueAsString(message));
         output.write("\n");
         output.flush();

@@ -1,7 +1,7 @@
 package tcpecho.daemon;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import tcpecho.common.JsonConnection;
+import tcpecho.common.Message;
 
 import java.io.IOException;
 import java.net.Socket;
@@ -11,7 +11,7 @@ final class ClientHandler {
         try (socket;
              JsonConnection connection = new JsonConnection(socket)) {
 
-            JsonNode message;
+            Message message;
 
             while ((message = connection.read()) != null) {
                 System.out.println("Odebrano: " + message);
