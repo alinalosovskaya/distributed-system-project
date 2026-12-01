@@ -50,8 +50,7 @@ public final class Logs {
 
     private static final class LineFormatter extends Formatter {
         private static final DateTimeFormatter TIME =
-                DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
-                        .withZone(ZoneId.systemDefault());
+                DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(ZoneId.systemDefault());
 
         @Override
         public String format(LogRecord record) {

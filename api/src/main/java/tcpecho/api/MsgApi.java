@@ -24,8 +24,7 @@ public class MsgApi implements AutoCloseable {
     }
 
     public MsgApi(Config config) throws IOException {
-        String name = "client-" + ProcessHandle.current().pid()
-                + "-" + COUNTER.incrementAndGet();
+        String name = "client-" + ProcessHandle.current().pid() + "-" + COUNTER.incrementAndGet();
         log = Logs.create(config.logDir().resolve(name + ".log"), false);
 
         String address = config.host() + ":" + config.port();
@@ -34,8 +33,7 @@ public class MsgApi implements AutoCloseable {
         try {
             socket = new Socket(config.host(), config.port());
         } catch (IOException e) {
-            log.severe("Nie udało się połączyć z demonem " + address
-                    + ": " + e);
+            log.severe("Nie udało się połączyć z demonem " + address + ": " + e);
             Logs.close(log);
             throw e;
         }
@@ -43,8 +41,7 @@ public class MsgApi implements AutoCloseable {
         try {
             connection = new JsonConnection(socket);
         } catch (IOException | RuntimeException e) {
-            log.severe("Nie udało się zainicjować połączenia z "
-                    + address + ": " + e);
+            log.severe("Nie udało się zainicjować połączenia z " + address + ": " + e);
             try {
                 socket.close();
             } catch (IOException closeError) {
@@ -60,16 +57,12 @@ public class MsgApi implements AutoCloseable {
     public SendResult send(Message message) {
         if (message == null) {
             log.warning("Odrzucono wiadomość: null");
-            return new SendResult(
-                    SendResult.Code.INVALID_MESSAGE,
-                    "Wiadomość nie może być null.");
+            return new SendResult(SendResult.Code.INVALID_MESSAGE, "Wiadomość nie może być null.");
         }
 
         if (message.recipient() == null || message.recipient().isBlank()) {
             log.warning("Odrzucono wiadomość bez adresata: " + message);
-            return new SendResult(
-                    SendResult.Code.INVALID_MESSAGE,
-                    "Adresat nie może być pusty.");
+            return new SendResult(SendResult.Code.INVALID_MESSAGE, "Adresat nie może być pusty.");
         }
 
         try {
@@ -78,10 +71,7 @@ public class MsgApi implements AutoCloseable {
             return new SendResult(SendResult.Code.OK, null);
         } catch (IOException e) {
             log.severe("Nie udało się wysłać wiadomości: " + e);
-            return new SendResult(
-                    SendResult.Code.IO_ERROR,
-                    "Nie udało się wysłać wiadomości: "
-                            + e.getMessage());
+            return new SendResult(SendResult.Code.IO_ERROR, "Nie udało się wysłać wiadomości: " + e.getMessage());
         }
     }
 
@@ -97,8 +87,7 @@ public class MsgApi implements AutoCloseable {
 
         if (message == null) {
             log.warning("Demon zamknął połączenie");
-            throw new EOFException(
-                    "Serwer zamknął połączenie.");
+            throw new EOFException("Serwer zamknął połączenie.");
         }
 
         log.info("Odebrano wiadomość: " + message);
