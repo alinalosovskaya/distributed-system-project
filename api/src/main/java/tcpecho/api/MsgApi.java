@@ -33,6 +33,12 @@ public class MsgApi implements AutoCloseable {
                     "Wiadomość nie może być null.");
         }
 
+        if (message.recipient() == null || message.recipient().isBlank()) {
+            return new SendResult(
+                    SendResult.Code.INVALID_MESSAGE,
+                    "Adresat nie może być pusty.");
+        }
+
         try {
             connection.send(message);
             return new SendResult(SendResult.Code.OK, null);

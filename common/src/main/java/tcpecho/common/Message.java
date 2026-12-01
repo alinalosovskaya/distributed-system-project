@@ -1,4 +1,4 @@
 package tcpecho.common;
 
-public record Message(String text) {
+public record Message(String recipient, String payload) {
         }

@@ -8,6 +8,12 @@ import tcpecho.common.Message;
 import java.io.IOException;
 
 public class Client {
+    private static final String[] PAYLOADS = {
+            "Zwykły tekst",
+            "Cudzysłów \" i ukośnik \\",
+            "Wiele\nlinii i polskie znaki: ąćęłńóśźż"
+    };
+
     public static void main(String[] args) throws IOException {
         int count = args.length == 0
                 ? 1
@@ -20,7 +26,8 @@ public class Client {
 
         try (MsgApi api = new MsgApi(Config.HOST, Config.PORT)) {
             for (int i = 1; i <= count; i++) {
-                Message message = new Message("Wiadomość " + i);
+                String payload = PAYLOADS[(i - 1) % PAYLOADS.length];
+                Message message = new Message("Administrator", payload);
 
                 SendResult result = api.send(message);
 
@@ -34,7 +41,7 @@ public class Client {
 
                 if (!message.equals(answer)) {
                     throw new IOException(
-                            "Niepoprawna odpowiедź serwera");
+                            "Niepoprawna odpowiedź serwera");
                 }
 
                 System.out.println(
