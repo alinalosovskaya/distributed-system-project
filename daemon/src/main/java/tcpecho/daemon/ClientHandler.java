@@ -12,16 +12,12 @@ final class ClientHandler {
         String client = String.valueOf(socket.getRemoteSocketAddress());
         log.info("Połączył się klient " + client);
 
-        try (socket;
-             JsonConnection connection = new JsonConnection(socket)) {
+        try (socket; JsonConnection connection = new JsonConnection(socket)) {
 
             Message message;
-
             while ((message = connection.read()) != null) {
-                if (message.recipient() == null
-                        || message.recipient().isBlank()) {
-                    log.warning("Klient " + client
-                            + " wysłał wiadomość bez adresata: " + message);
+                if (message.recipient() == null || message.recipient().isBlank()) {
+                    log.warning("Klient " + client + " wysłał wiadomość bez adresata: " + message);
                     continue;
                 }
 
@@ -29,8 +25,7 @@ final class ClientHandler {
                 connection.send(message);
             }
         } catch (IOException e) {
-            log.warning("Błąd obsługi klienta " + client + ": "
-                    + e.getMessage());
+            log.warning("Błąd obsługi klienta " + client + ": " + e.getMessage());
         }
 
         log.info("Klient " + client + " rozłączył się");
