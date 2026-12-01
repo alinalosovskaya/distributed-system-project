@@ -10,11 +10,15 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>tcp-echo-json</module>
+        <module>common</module>
+        <module>api</module>
+        <module>daemon</module>
+        <module>examples</module>
     </modules>
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <jackson.version>2.22.4</jackson.version>
     </properties>
 </project>

@@ -10,9 +10,13 @@
         <version>1.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>tcp-echo</artifactId>
+    <artifactId>examples</artifactId>
 
-    <properties>
-        <maven.compiler.release>17</maven.compiler.release>
-    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>framework</groupId>
+            <artifactId>api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
 </project>
