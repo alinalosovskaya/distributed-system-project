@@ -5,8 +5,10 @@ import messaging.common.AddressGenerator;
 import messaging.common.JsonConnection;
 import messaging.common.Logs;
 import messaging.common.Message;
+import messaging.common.ReceiveResponse;
 import messaging.common.RegistrationRequest;
 import messaging.common.RegistrationResult;
+import messaging.common.Request;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -110,9 +112,11 @@ public class MsgApi implements AutoCloseable {
             return new SendResult(SendResult.Code.INVALID_MESSAGE, "Adresat nie może być pusty.");
         }
 
+        Message outgoing = new Message(address, message.recipient(), message.payload());
+
         try {
-            connection.send(message);
-            log.info("Wysłano wiadomość: " + message);
+            connection.send(Request.send(outgoing));
+            log.info("Wysłano wiadomość: " + outgoing);
             return new SendResult(SendResult.Code.OK, null);
         } catch (IOException e) {
             log.severe("Nie udało się wysłać wiadomości: " + e);
@@ -121,22 +125,27 @@ public class MsgApi implements AutoCloseable {
     }
 
     public Message receive() throws IOException {
-        Message message;
-
         try {
-            message = connection.read();
+            while (true) {
+                connection.send(Request.receive());
+                ReceiveResponse response = connection.read(ReceiveResponse.class);
+
+                if (response == null) {
+                    log.warning("Demon zamknął połączenie");
+                    throw new EOFException("Serwer zamknął połączenie.");
+                }
+
+                if (response.message() != null) {
+                    log.info("Odebrano wiadomość: " + response.message());
+                    return response.message();
+                }
+            }
+        } catch (EOFException e) {
+            throw e;
         } catch (IOException e) {
             log.severe("Błąd odbioru wiadomości: " + e);
             throw e;
         }
-
-        if (message == null) {
-            log.warning("Demon zamknął połączenie");
-            throw new EOFException("Serwer zamknął połączenie.");
-        }
-
-        log.info("Odebrano wiadomość: " + message);
-        return message;
     }
 
     @Override

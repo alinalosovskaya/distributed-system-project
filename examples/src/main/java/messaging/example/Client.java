@@ -39,7 +39,8 @@ public class Client {
 
             for (int i = 1; i <= count; i++) {
                 String payload = PAYLOADS[(i - 1) % PAYLOADS.length];
-                Message message = new Message(api.address(), payload);
+                Message message = Message.to(api.address(), payload);
+                Message expected = new Message(api.address(), api.address(), payload);
 
                 SendResult result = api.send(message);
 
@@ -51,7 +52,7 @@ public class Client {
 
                 Message answer = api.receive();
 
-                if (!message.equals(answer)) {
+                if (!expected.equals(answer)) {
                     throw new IOException(
                             "Niepoprawna odpowiedź serwera");
                 }
