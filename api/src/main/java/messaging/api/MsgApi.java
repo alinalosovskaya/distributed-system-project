@@ -1,9 +1,12 @@
-package tcpecho.api;
+package messaging.api;
 
-import tcpecho.common.Config;
-import tcpecho.common.JsonConnection;
-import tcpecho.common.Logs;
-import tcpecho.common.Message;
+import messaging.common.Config;
+import messaging.common.AddressGenerator;
+import messaging.common.JsonConnection;
+import messaging.common.Logs;
+import messaging.common.Message;
+import messaging.common.RegistrationRequest;
+import messaging.common.RegistrationResult;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -18,22 +21,36 @@ public class MsgApi implements AutoCloseable {
     private final Logger log;
     private final Socket socket;
     private final JsonConnection connection;
+    private final String address;
 
     public MsgApi(Path configFile) throws IOException {
         this(Config.load(configFile));
     }
 
+    public MsgApi(Path configFile, String address) throws IOException {
+        this(Config.load(configFile), address);
+    }
+
     public MsgApi(Config config) throws IOException {
+        this(config, AddressGenerator.generate());
+    }
+
+    public MsgApi(Config config, String address) throws IOException {
+        if (address == null || address.isBlank()) {
+            throw new IllegalArgumentException("Adres klienta nie może być pusty.");
+        }
+
+        this.address = address;
         String name = "client-" + ProcessHandle.current().pid() + "-" + COUNTER.incrementAndGet();
         log = Logs.create(config.logDir().resolve(name + ".log"), false);
 
-        String address = config.host() + ":" + config.port();
-        log.info("Łączenie z demonem " + address);
+        String daemonAddress = config.host() + ":" + config.port();
+        log.info("Łączenie z demonem " + daemonAddress);
 
         try {
             socket = new Socket(config.host(), config.port());
         } catch (IOException e) {
-            log.severe("Nie udało się połączyć z demonem " + address + ": " + e);
+            log.severe("Nie udało się połączyć z demonem " + daemonAddress + ": " + e);
             Logs.close(log);
             throw e;
         }
@@ -41,7 +58,7 @@ public class MsgApi implements AutoCloseable {
         try {
             connection = new JsonConnection(socket);
         } catch (IOException | RuntimeException e) {
-            log.severe("Nie udało się zainicjować połączenia z " + address + ": " + e);
+            log.severe("Nie udało się zainicjować połączenia z " + daemonAddress + ": " + e);
             try {
                 socket.close();
             } catch (IOException closeError) {
@@ -51,7 +68,35 @@ public class MsgApi implements AutoCloseable {
             throw e;
         }
 
-        log.info("Połączono z demonem " + address);
+        log.info("Połączono z demonem " + daemonAddress);
+
+        try {
+            connection.send(new RegistrationRequest(address));
+            RegistrationResult result = connection.read(RegistrationResult.class);
+
+            if (result == null) {
+                throw new EOFException("Demon zamknął połączenie przed potwierdzeniem rejestracji.");
+            }
+
+            if (!result.isSuccess()) {
+                throw new IOException("Rejestracja adresu " + address
+                        + " odrzucona [" + result.code() + "]: " + result.errorMessage());
+            }
+
+            log.info("Zarejestrowano adres klienta " + address);
+        } catch (IOException | RuntimeException e) {
+            log.severe("Nie udało się zarejestrować adresu " + address + ": " + e);
+            try {
+                close();
+            } catch (IOException closeError) {
+                e.addSuppressed(closeError);
+            }
+            throw e;
+        }
+    }
+
+    public String address() {
+        return address;
     }
 
     public SendResult send(Message message) {

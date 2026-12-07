@@ -1,4 +1,4 @@
-package tcpecho.api;
+package messaging.api;
 
 public record SendResult(Code code, String errorMessage) {
     public enum Code {

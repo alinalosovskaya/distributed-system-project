@@ -28,6 +28,14 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 11. Dodano logowanie z użyciem `java.util.logging` – demon i każda instancja API klienta zapisują logi do osobnych plików.
 12. Usunięto serwer sekwencyjny – pozostał wyłącznie serwer współbieżny.
 
+## Bieżące zadania z backlogu
+
+| Id | Zrealizowany zakres |
+|----|--------------------|
+| 12 | Rejestracja statycznego lub dynamicznego adresu klienta, potwierdzenie przez demona, odrzucanie zajętego adresu i wyrejestrowanie po rozłączeniu. |
+| 13 | Narzędzie `AddressGenerator` do generowania adresów UUID. |
+| 17 | Pakiet `messaging` oraz nazwa demona `MsgDaemon`. |
+
 ## Skład zespołu
 1. Alina Lasouskaya
 2. Tatiana Mikshta
@@ -40,20 +48,45 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 
 ## Struktura kodu
 
-Projekt jest wielomodułowym projektem Maven. Kod źródłowy znajduje się w `src/main/java/tcpecho` każdego modułu.
+Projekt jest wielomodułowym projektem Maven. Kod źródłowy znajduje się w `src/main/java/messaging` każdego modułu.
 
-- `common` – wspólny kod: klasa `Message`, odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`) oraz narzędzie do logowania (`Logs`).
-- `api` – API klienta (`MsgApi`) oraz wynik wysyłania wiadomości (`SendResult`). Zależy od `common`.
-- `daemon` – serwer współbieżny (`ConcurrentServer`) oraz mechanizm obsługi połączenia klienta (`ClientHandler`). Zależy od `common`.
+- `common` – klasa `Message`, generator adresów (`AddressGenerator`), komunikaty rejestracji (`RegistrationRequest`, `RegistrationResult`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`) oraz logowanie (`Logs`).
+- `api` – API klienta (`MsgApi`): rejestracja adresu, wysyłanie i odbieranie wiadomości oraz wynik wysyłania (`SendResult`). Zależy od `common`.
+- `daemon` – demon współbieżny (`MsgDaemon`), rejestr adresów klientów (`ClientRegistry`) oraz obsługa połączenia (`ClientHandler`). Zależy od `common`.
 - `examples` – przykładowy klient (`Client`). Zależy od `api`.
 
 Serwer uruchamia obsługę każdego klienta (`ClientHandler`) w osobnym wątku.
 
 Pliki konfiguracyjne znajdują się w `daemon/config` (demon) oraz `examples/config` (klient).
 
-## Format wiadomości
+## Protokół połączenia
 
-Wiadomości są obiektami JSON przesyłanymi przez połączenie TCP jedna po drugiej:
+### Rejestracja klienta
+
+Pierwszym obiektem JSON wysyłanym przez klienta jest prośba o rejestrację:
+
+```json
+{"address":"d22e85ca-fce7-4edb-8564-bdd6759f2258"}
+```
+
+Demon odpowiada potwierdzeniem:
+
+```json
+{"code":"OK","errorMessage":null}
+```
+
+Możliwe kody odpowiedzi to `OK`, `INVALID_ADDRESS` i `ADDRESS_IN_USE`.
+Adres może należeć tylko do jednego aktywnego klienta danego demona.
+Niepusty adres statyczny jest używany dokładnie w postaci podanej przez klienta;
+demon nie wymaga formatu UUID. Pusty adres lub zajęty adres powoduje odrzucenie rejestracji i zamknięcie połączenia.
+
+`MsgApi` czeka na potwierdzenie rejestracji przed udostępnieniem połączenia aplikacji.
+Odrzucenie rejestracji jest zgłaszane jako `IOException`.
+Po wykryciu zamknięcia połączenia demon usuwa jego wpis z rejestru adresów.
+
+### Wiadomości
+
+Po udanej rejestracji wiadomości są obiektami JSON przesyłanymi przez to samo połączenie TCP jedna po drugiej:
 
 ```json
 {"recipient": "Administrator", "payload": "treść wiadomości"}
@@ -69,8 +102,39 @@ Klient w Javie nie operuje na JSON, tylko na obiektach:
 
 ```java
 try (MsgApi api = new MsgApi(Path.of("examples/config/client.properties"))) {
-    api.send(new Message("Administrator", "Cześć!"));
+    System.out.println("Adres klienta: " + api.address());
+    SendResult result = api.send(new Message(api.address(), "Cześć!"));
+    if (!result.isSuccess()) {
+        throw new IOException(result.errorMessage());
+    }
     Message answer = api.receive();
+}
+```
+
+## Adresy klientów
+
+Adres klienta jest identyfikatorem logicznym. Adres IP i port w pliku konfiguracyjnym
+określają demona, z którym łączy się API.
+
+Konstruktor `new MsgApi(configFile)` generuje nowy UUID na czas danej sesji.
+Konstruktor `new MsgApi(configFile, address)` rejestruje podany adres statyczny,
+który można ponownie wykorzystać po zakończeniu poprzedniej sesji.
+Oba warianty są dostępne również dla obiektu `Config` zamiast ścieżki do pliku.
+Metoda `api.address()` zwraca zarejestrowany adres.
+
+Po kompilacji adres statyczny można przygotować bez uruchamiania demona:
+
+```bash
+java -cp common/target/classes messaging.common.AddressGenerator
+```
+
+Przykład użycia wcześniej zapisanego adresu:
+
+```java
+try (MsgApi api = new MsgApi(
+        Path.of("examples/config/client.properties"),
+        "d22e85ca-fce7-4edb-8564-bdd6759f2258")) {
+    System.out.println(api.address());
 }
 ```
 
@@ -126,7 +190,7 @@ Poniższe polecenia są przeznaczone dla macOS i Linux. W systemie Windows zamia
 ### Serwer
 
 ```bash
-java -cp "daemon/target/classes:daemon/target/dependency/*" tcpecho.daemon.ConcurrentServer daemon/config/daemon.properties
+java -cp "daemon/target/classes:daemon/target/dependency/*" messaging.daemon.MsgDaemon daemon/config/daemon.properties
 ```
 
 Aby zakończyć działanie serwera, naciśnij `Ctrl+C`. Demon zapisze wtedy w logu informację o zakończeniu pracy.
@@ -136,11 +200,37 @@ Aby zakończyć działanie serwera, naciśnij `Ctrl+C`. Demon zapisze wtedy w lo
 W osobnym terminalu, w tym samym katalogu, wykonaj:
 
 ```bash
-java -cp "examples/target/classes:examples/target/dependency/*" tcpecho.example.Client examples/config/client.properties n
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.Client examples/config/client.properties n
 ```
 
 Zamiast `n` należy podać dodatnią liczbę całkowitą określającą liczbę wiadomości wysyłanych przez jedno połączenie TCP.
 Bez podania parametru klient wysyła jedną wiadomość.
 
-Klient wyświetla odpowiedzi serwera i sprawdza zgodność ich danych z wysłanymi wiadomościami
+Opcjonalny trzeci parametr określa statyczny adres klienta:
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.Client examples/config/client.properties 3 d22e85ca-fce7-4edb-8564-bdd6759f2258
+```
+
+Bez trzeciego parametru API generuje adres dynamiczny.
+Klient wypisuje swój zarejestrowany adres i używa go jako adresata wiadomości testowych.
+Wyświetla odpowiedzi demona i sprawdza zgodność ich danych z wysłanymi wiadomościami
 (w kolejnych wiadomościach używane są różne dane `payload`, także ze znakami specjalnymi).
+
+### Sprawdzenie rejestracji i czasu trwania sesji
+
+Przykład `RegistrationClient` pozostawia połączenie otwarte do naciśnięcia Enter:
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.RegistrationClient examples/config/client.properties
+```
+
+Z podanym adresem statycznym:
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.RegistrationClient examples/config/client.properties d22e85ca-fce7-4edb-8564-bdd6759f2258
+```
+
+Dopóki ta sesja jest otwarta, druga próba rejestracji tego samego adresu u tego samego demona
+zakończy się błędem `ADDRESS_IN_USE`. Po zamknięciu poprzedniej sesji i wyrejestrowaniu adresu
+przez demona można użyć go ponownie. Dwa wywołania bez podanego adresu otrzymują różne UUID.

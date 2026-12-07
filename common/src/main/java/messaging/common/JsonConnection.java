@@ -1,4 +1,4 @@
-package tcpecho.common;
+package messaging.common;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,20 +17,29 @@ public class JsonConnection implements AutoCloseable {
     private final Writer output;
 
     public JsonConnection(Socket socket) throws IOException {
-        parser = mapper.getFactory().createParser(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+        parser = mapper.getFactory().createParser(new InputStreamReader(
+                socket.getInputStream(), StandardCharsets.UTF_8));
 
-        output = new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8);}
-
-    public Message read() throws IOException {
-        JsonNode node = mapper.readTree(parser);
-
-        if (node == null) {return null;}
-
-        return mapper.treeToValue(node, Message.class);
+        output = new OutputStreamWriter(
+                socket.getOutputStream(), StandardCharsets.UTF_8);
     }
 
-    public void send(Message message) throws IOException {
-        output.write(mapper.writeValueAsString(message));
+    public Message read() throws IOException {
+        return read(Message.class);
+    }
+
+    public <T> T read(Class<T> type) throws IOException {
+        JsonNode node = mapper.readTree(parser);
+
+        if (node == null) {
+            return null;
+        }
+
+        return mapper.treeToValue(node, type);
+    }
+
+    public void send(Object value) throws IOException {
+        output.write(mapper.writeValueAsString(value));
         output.write("\n");
         output.flush();
     }
@@ -38,4 +47,5 @@ public class JsonConnection implements AutoCloseable {
     @Override
     public void close() throws IOException {
         parser.close();
-    }}
+    }
+}

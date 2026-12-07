@@ -1,7 +1,7 @@
-package tcpecho.daemon;
+package messaging.daemon;
 
-import tcpecho.common.Config;
-import tcpecho.common.Logs;
+import messaging.common.Config;
+import messaging.common.Logs;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -10,14 +10,15 @@ import java.net.Socket;
 import java.nio.file.Path;
 import java.util.logging.Logger;
 
-public class ConcurrentServer {
+public class MsgDaemon {
     public static void main(String[] args) throws IOException {
         if (args.length != 1) {
-            System.err.println("Użycie: ConcurrentServer <plik konfiguracyjny>");
+            System.err.println("Użycie: MsgDaemon <plik konfiguracyjny>");
             System.exit(1);
         }
 
         Config config = Config.load(Path.of(args[0]));
+        ClientRegistry registry = new ClientRegistry();
 
         Logger log = Logs.create(config.logDir().resolve("daemon-" + config.port() + ".log"), true);
 
@@ -32,7 +33,7 @@ public class ConcurrentServer {
 
             while (true) {
                 Socket socket = serverSocket.accept();
-                new Thread(() -> ClientHandler.handle(socket, log)).start();
+                new Thread(() -> ClientHandler.handle(socket, registry, log)).start();
             }
         } catch (IOException e) {
             log.severe("Demon przestał działać na " + config.host() + ":" + config.port() + ": " + e.getMessage());

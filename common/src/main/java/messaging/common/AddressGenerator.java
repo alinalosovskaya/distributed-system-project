@@ -1,4 +1,4 @@
-package tcpecho.common;
+package messaging.common;
 
 import java.util.UUID;
 

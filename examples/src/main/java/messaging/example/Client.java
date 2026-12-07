@@ -1,8 +1,8 @@
-package tcpecho.example;
+package messaging.example;
 
-import tcpecho.api.MsgApi;
-import tcpecho.api.SendResult;
-import tcpecho.common.Message;
+import messaging.api.MsgApi;
+import messaging.api.SendResult;
+import messaging.common.Message;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -15,9 +15,9 @@ public class Client {
     };
 
     public static void main(String[] args) throws IOException {
-        if (args.length < 1 || args.length > 2) {
+        if (args.length < 1 || args.length > 3) {
             System.err.println(
-                    "Użycie: Client <plik konfiguracyjny> [liczba wiadomości]");
+                    "Użycie: Client <plik konfiguracyjny> [liczba wiadomości] [adres klienta]");
             System.exit(1);
         }
 
@@ -30,10 +30,16 @@ public class Client {
                     "Liczba wiadomości musi być dodatnia");
         }
 
-        try (MsgApi api = new MsgApi(Path.of(args[0]))) {
+        Path configFile = Path.of(args[0]);
+
+        try (MsgApi api = args.length == 3
+                ? new MsgApi(configFile, args[2])
+                : new MsgApi(configFile)) {
+            System.out.println("Adres klienta: " + api.address());
+
             for (int i = 1; i <= count; i++) {
                 String payload = PAYLOADS[(i - 1) % PAYLOADS.length];
-                Message message = new Message("Administrator", payload);
+                Message message = new Message(api.address(), payload);
 
                 SendResult result = api.send(message);
 
