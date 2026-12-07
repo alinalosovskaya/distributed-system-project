@@ -16,8 +16,7 @@ public final class Logs {
     private Logs() {
     }
 
-    public static Logger create(Path file, boolean console)
-            throws IOException {
+    public static Logger create(Path file, boolean console) throws IOException {
         Path absolute = file.toAbsolutePath();
         Files.createDirectories(absolute.getParent());
 
@@ -65,9 +64,7 @@ public final class Logs {
                     .append(' ')
                     .append(message);
 
-            if (record.getThrown() != null) {
-                line.append(" | ").append(record.getThrown());
-            }
+            if (record.getThrown() != null) { line.append(" | ").append(record.getThrown()); }
 
             return line.append(System.lineSeparator()).toString();
         }

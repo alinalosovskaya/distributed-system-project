@@ -22,12 +22,10 @@ public record Config(String host, int port, Path logDir, List<Peer> peers) {
         String portText = properties.getProperty("port");
 
         if (host == null || host.isBlank()) {
-            throw new IOException("Brak parametru 'host' w pliku " + file);
-        }
+            throw new IOException("Brak parametru 'host' w pliku " + file);}
 
         if (portText == null || portText.isBlank()) {
-            throw new IOException("Brak parametru 'port' w pliku " + file);
-        }
+            throw new IOException("Brak parametru 'port' w pliku " + file);}
 
         int port = parsePort(portText, file);
         Path logDir = Path.of(properties.getProperty("logDir", "logs").trim());
@@ -42,16 +40,12 @@ public record Config(String host, int port, Path logDir, List<Peer> peers) {
         for (String entry : text.split(",")) {
             String item = entry.trim();
 
-            if (item.isEmpty()) {
-                continue;
-            }
+            if (item.isEmpty()) { continue;}
 
             int separator = item.lastIndexOf(':');
 
             if (separator <= 0 || separator == item.length() - 1) {
-                throw new IOException("Niepoprawny peer w pliku " + file
-                        + " (oczekiwano host:port): " + item);
-            }
+                throw new IOException("Niepoprawny peer w pliku " + file + " (oczekiwano host:port): " + item);}
 
             String peerHost = item.substring(0, separator).trim();
             int peerPort = parsePort(item.substring(separator + 1), file);
@@ -64,9 +58,8 @@ public record Config(String host, int port, Path logDir, List<Peer> peers) {
     private static int parsePort(String text, Path file) throws IOException {
         int port;
 
-        try {
-            port = Integer.parseInt(text.trim());
-        } catch (NumberFormatException e) {
+        try {  port = Integer.parseInt(text.trim());}
+        catch (NumberFormatException e) {
             throw new IOException("Niepoprawny numer portu w pliku " + file + ": " + text.trim());
         }
 

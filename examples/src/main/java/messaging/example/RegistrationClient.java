@@ -17,11 +17,8 @@ public class RegistrationClient {
 
         Path configFile = Path.of(args[0]);
 
-        try (MsgApi api = args.length == 2
-                ? new MsgApi(configFile, args[1])
-                : new MsgApi(configFile);
-             BufferedReader input = new BufferedReader(
-                     new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+        try (MsgApi api = args.length == 2 ? new MsgApi(configFile, args[1]) : new MsgApi(configFile);
+                 BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8))) {
             System.out.println("Adres klienta: " + api.address());
             System.out.println("Naciśnij Enter, aby zakończyć sesję.");
             input.readLine();

@@ -39,8 +39,7 @@ public class MsgApi implements AutoCloseable {
 
     public MsgApi(Config config, String address) throws IOException {
         if (address == null || address.isBlank()) {
-            throw new IllegalArgumentException("Adres klienta nie może być pusty.");
-        }
+            throw new IllegalArgumentException("Adres klienta nie może być pusty.");}
 
         this.address = address;
         String name = "client-" + ProcessHandle.current().pid() + "-" + COUNTER.incrementAndGet();
@@ -54,8 +53,7 @@ public class MsgApi implements AutoCloseable {
         } catch (IOException e) {
             log.severe("Nie udało się połączyć z demonem " + daemonAddress + ": " + e);
             Logs.close(log);
-            throw e;
-        }
+            throw e;  }
 
         try {
             connection = new JsonConnection(socket);
@@ -64,8 +62,7 @@ public class MsgApi implements AutoCloseable {
             try {
                 socket.close();
             } catch (IOException closeError) {
-                e.addSuppressed(closeError);
-            }
+                e.addSuppressed(closeError);  }
             Logs.close(log);
             throw e;
         }
@@ -76,25 +73,19 @@ public class MsgApi implements AutoCloseable {
             connection.send(new RegistrationRequest(address));
             RegistrationResult result = connection.read(RegistrationResult.class);
 
-            if (result == null) {
-                throw new EOFException("Demon zamknął połączenie przed potwierdzeniem rejestracji.");
-            }
+            if (result == null) {throw new EOFException("Demon zamknął połączenie przed potwierdzeniem rejestracji.");}
 
             if (!result.isSuccess()) {
-                throw new IOException("Rejestracja adresu " + address
-                        + " odrzucona [" + result.code() + "]: " + result.errorMessage());
-            }
+                throw new IOException
+                        ("Rejestracja adresu " + address + " odrzucona [" + result.code() + "]: " + result.errorMessage());}
 
             log.info("Zarejestrowano adres klienta " + address);
         } catch (IOException | RuntimeException e) {
             log.severe("Nie udało się zarejestrować adresu " + address + ": " + e);
             try {
                 close();
-            } catch (IOException closeError) {
-                e.addSuppressed(closeError);
-            }
-            throw e;
-        }
+            } catch (IOException closeError) {e.addSuppressed(closeError);}
+            throw e;  }
     }
 
     public String address() {
@@ -104,13 +95,11 @@ public class MsgApi implements AutoCloseable {
     public SendResult send(Message message) {
         if (message == null) {
             log.warning("Odrzucono wiadomość: null");
-            return new SendResult(SendResult.Code.INVALID_MESSAGE, "Wiadomość nie może być null.");
-        }
+            return new SendResult(SendResult.Code.INVALID_MESSAGE, "Wiadomość nie może być null.");}
 
         if (message.recipient() == null || message.recipient().isBlank()) {
             log.warning("Odrzucono wiadomość bez adresata: " + message);
-            return new SendResult(SendResult.Code.INVALID_MESSAGE, "Adresat nie może być pusty.");
-        }
+            return new SendResult(SendResult.Code.INVALID_MESSAGE, "Adresat nie może być pusty.");}
 
         Message outgoing = new Message(address, message.recipient(), message.payload());
 
@@ -132,20 +121,17 @@ public class MsgApi implements AutoCloseable {
 
                 if (response == null) {
                     log.warning("Demon zamknął połączenie");
-                    throw new EOFException("Serwer zamknął połączenie.");
-                }
+                    throw new EOFException("Serwer zamknął połączenie.");}
 
                 if (response.message() != null) {
                     log.info("Odebrano wiadomość: " + response.message());
-                    return response.message();
-                }
+                    return response.message();}
             }
         } catch (EOFException e) {
             throw e;
         } catch (IOException e) {
             log.severe("Błąd odbioru wiadomości: " + e);
-            throw e;
-        }
+            throw e;}
     }
 
     @Override
@@ -155,6 +141,5 @@ public class MsgApi implements AutoCloseable {
         } finally {
             log.info("Połączenie zamknięte");
             Logs.close(log);
-        }
-    }
+        }}
 }

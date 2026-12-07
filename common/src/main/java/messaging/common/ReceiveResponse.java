@@ -1,4 +1,3 @@
 package messaging.common;
 
-public record ReceiveResponse(Message message) {
-        }
+public record ReceiveResponse(Message message) { }

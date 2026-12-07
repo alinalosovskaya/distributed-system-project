@@ -25,16 +25,13 @@ final class ClientHandler {
         try (socket; JsonConnection connection = new JsonConnection(socket)) {
             RegistrationRequest registration = connection.read(RegistrationRequest.class);
 
-            if (registration == null) {
-                return;
-            }
+            if (registration == null) {  return;  }
 
             address = registration.address();
 
             if (address == null || address.isBlank()) {
                 connection.send(new RegistrationResult(
-                        RegistrationResult.Code.INVALID_ADDRESS,
-                        "Adres klienta nie może być pusty."));
+                        RegistrationResult.Code.INVALID_ADDRESS, "Adres klienta nie może być pusty."));
                 log.warning("Odrzucono rejestrację klienta " + client + ": pusty adres");
                 return;
             }
@@ -42,9 +39,8 @@ final class ClientHandler {
             queue = registry.register(address);
 
             if (queue == null) {
-                connection.send(new RegistrationResult(
-                        RegistrationResult.Code.ADDRESS_IN_USE,
-                        "Adres klienta jest już używany: " + address));
+                connection.send(new RegistrationResult(RegistrationResult.Code.ADDRESS_IN_USE,
+                                                 "Adres klienta jest już używany: " + address));
                 log.warning("Odrzucono rejestrację klienta " + client + ": zajęty adres " + address);
                 return;
             }
@@ -65,9 +61,7 @@ final class ClientHandler {
                         Message next = queue.poll(RECEIVE_WAIT_SECONDS, TimeUnit.SECONDS);
                         connection.send(new ReceiveResponse(next));
 
-                        if (next != null) {
-                            log.info("Wydano wiadomość klientowi " + address + ": " + next);
-                        }
+                        if (next != null) {log.info("Wydano wiadomość klientowi " + address + ": " + next);}
                     }
                 }
             }
@@ -82,8 +76,7 @@ final class ClientHandler {
                 log.info("Wyrejestrowano adres " + address);
 
                 if (discarded > 0) {
-                    log.warning("Usunięto " + discarded
-                            + " nieodebranych wiadomości adresata " + address);
+                    log.warning("Usunięto " + discarded + " nieodebranych wiadomości adresata " + address);
                 }
             }
 
@@ -91,8 +84,7 @@ final class ClientHandler {
         }
     }
 
-    private static void handleSend(Message message, String sender, String client,
-                                   ClientRegistry registry, Logger log) {
+    private static void handleSend(Message message, String sender, String client, ClientRegistry registry, Logger log) {
         if (message == null || message.recipient() == null || message.recipient().isBlank()) {
             log.warning("Klient " + client + " wysłał wiadomość bez adresata: " + message);
             return;

@@ -18,9 +18,7 @@ final class ClientRegistry {
     boolean deliver(Message message) {
         BlockingQueue<Message> queue = queues.get(message.recipient());
 
-        if (queue == null) {
-            return false;
-        }
+        if (queue == null) {  return false;  }
 
         queue.add(message);
         return true;

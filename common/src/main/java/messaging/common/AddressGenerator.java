@@ -3,8 +3,7 @@ package messaging.common;
 import java.util.UUID;
 
 public final class AddressGenerator {
-    private AddressGenerator() {
-    }
+    private AddressGenerator() {}
 
     public static String generate() {
         return UUID.randomUUID().toString();

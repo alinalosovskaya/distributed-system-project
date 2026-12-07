@@ -10,8 +10,7 @@ public class ReceiveClient {
     public static void main(String[] args) throws IOException {
         if (args.length != 2) {
             System.err.println("Użycie: ReceiveClient <plik konfiguracyjny> <adres klienta>");
-            System.exit(1);
-        }
+            System.exit(1);}
 
         try (MsgApi api = new MsgApi(Path.of(args[0]), args[1])) {
             System.out.println("Adres klienta: " + api.address() + " (Ctrl+C kończy)");

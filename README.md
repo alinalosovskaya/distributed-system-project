@@ -1,5 +1,5 @@
 # Distributed Messaging Framework
-Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiadomości między aplikacjami. 
+Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiadomości między aplikacjami.
 
 ## Planowane funkcje
 1. Adresowanie 1–n – nadawca będzie mógł wysłać jedną wiadomość do wielu odbiorców.
@@ -34,6 +34,9 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 |----|--------------------|
 | 12 | Rejestracja statycznego lub dynamicznego adresu klienta, potwierdzenie przez demona, odrzucanie zajętego adresu i wyrejestrowanie po rozłączeniu. |
 | 13 | Narzędzie `AddressGenerator` do generowania adresów UUID. |
+| 14 | Pole `sender` w klasie `Message`, ustawiane automatycznie przez `MsgApi.send` na adres zarejestrowany przez klienta. |
+| 15 | Dostarczenie lokalne: demon nie jest już serwerem echo. Wiadomość trafia do kolejki FIFO adresata, jeśli jest on podłączony do demona; w przeciwnym razie jest usuwana. Nieodebrane wiadomości są usuwane po zakończeniu pracy adresata. |
+| 16 | Lista peerów (sąsiednich demonów) w konfiguracji demona. |
 | 17 | Pakiet `messaging` oraz nazwa demona `MsgDaemon`. |
 
 ## Skład zespołu
@@ -50,12 +53,12 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 
 Projekt jest wielomodułowym projektem Maven. Kod źródłowy znajduje się w `src/main/java/messaging` każdego modułu.
 
-- `common` – klasa `Message`, generator adresów (`AddressGenerator`), komunikaty rejestracji (`RegistrationRequest`, `RegistrationResult`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`) oraz logowanie (`Logs`).
+- `common` – klasy wspólne: `Message`, żądania i odpowiedzi protokołu (`Request`, `ReceiveResponse`, `RegistrationRequest`, `RegistrationResult`), generator adresów (`AddressGenerator`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`, `Peer`) oraz logowanie (`Logs`).
 - `api` – API klienta (`MsgApi`): rejestracja adresu, wysyłanie i odbieranie wiadomości oraz wynik wysyłania (`SendResult`). Zależy od `common`.
-- `daemon` – demon współbieżny (`MsgDaemon`), rejestr adresów klientów (`ClientRegistry`) oraz obsługa połączenia (`ClientHandler`). Zależy od `common`.
-- `examples` – przykładowy klient (`Client`). Zależy od `api`.
+- `daemon` – demon współbieżny (`MsgDaemon`), rejestr klientów z kolejkami wiadomości (`ClientRegistry`) oraz obsługa połączenia klienta (`ClientHandler`). Zależy od `common`.
+- `examples` – przykładowi klienci: `Client`, `SendClient`, `ReceiveClient` i `RegistrationClient`. Zależą od `api`.
 
-Serwer uruchamia obsługę każdego klienta (`ClientHandler`) w osobnym wątku.
+Demon uruchamia obsługę każdego klienta (`ClientHandler`) w osobnym wątku.
 
 Pliki konfiguracyjne znajdują się w `daemon/config` (demon) oraz `examples/config` (klient).
 
@@ -82,32 +85,53 @@ demon nie wymaga formatu UUID. Pusty adres lub zajęty adres powoduje odrzucenie
 
 `MsgApi` czeka na potwierdzenie rejestracji przed udostępnieniem połączenia aplikacji.
 Odrzucenie rejestracji jest zgłaszane jako `IOException`.
-Po wykryciu zamknięcia połączenia demon usuwa jego wpis z rejestru adresów.
+Po wykryciu zamknięcia połączenia demon usuwa wpis z rejestru adresów.
 
 ### Wiadomości
 
-Po udanej rejestracji wiadomości są obiektami JSON przesyłanymi przez to samo połączenie TCP jedna po drugiej:
+Wiadomość jest obiektem JSON:
 
 ```json
-{"recipient": "Administrator", "payload": "treść wiadomości"}
+{"sender": "adres-nadawcy", "recipient": "adres-adresata", "payload": "treść wiadomości"}
 ```
 
-- `recipient` – adresat wiadomości (wymagany, nie może być pusty).
+- `sender` – adres nadawcy; ustawiany automatycznie przez `MsgApi.send` (a następnie przez demona) na adres zarejestrowany przez nadawcę.
+- `recipient` – adres adresata (wymagany, nie może być pusty).
 - `payload` – przesyłane dane (na razie tekst).
 
-Demon na razie działa jak echo: odsyła klientowi kopię każdej odebranej wiadomości.
-Wiadomość bez adresata jest ignorowana, a demon zapisuje o tym ostrzeżenie w logu.
+### Żądania klienta po rejestracji
+
+Po udanej rejestracji klient wysyła żądania przez to samo połączenie TCP, jedno po drugim:
+
+```json
+{"type":"SEND","message":{"sender":"...","recipient":"adres","payload":"treść"}}
+{"type":"RECEIVE","message":null}
+```
+
+- `SEND` – demon dodaje wiadomość do kolejki adresata, o ile adresat jest w tym momencie
+  podłączony do demona. W przeciwnym razie wiadomość jest usuwana, a demon zapisuje to w logu.
+  Demon nie odpowiada na `SEND`. Pole `sender` jest zawsze ustawiane na adres zarejestrowany przez nadawcę.
+- `RECEIVE` – demon odpowiada obiektem `{"message": ...}` z najstarszą wiadomością z kolejki klienta
+  albo `{"message": null}`, jeśli kolejka jest pusta (demon czeka do jednej sekundy na nową wiadomość).
+  `MsgApi.receive` powtarza zapytanie, dopóki nie otrzyma wiadomości.
+
+Kolejka każdego adresata jest kolejką FIFO: za każdym razem `receive` zwraca najstarszą wiadomość.
+Gdy klient kończy działanie, jego nieodebrane wiadomości są usuwane, a demon zapisuje to w logu.
+Dostarczanie jest na razie wyłącznie lokalne (do klientów podłączonych do tego samego demona).
 
 Klient w Javie nie operuje na JSON, tylko na obiektach:
 
 ```java
 try (MsgApi api = new MsgApi(Path.of("examples/config/client.properties"))) {
     System.out.println("Adres klienta: " + api.address());
-    SendResult result = api.send(new Message(api.address(), "Cześć!"));
+
+    SendResult result = api.send(Message.to("adres-adresata", "Cześć!"));
     if (!result.isSuccess()) {
         throw new IOException(result.errorMessage());
     }
-    Message answer = api.receive();
+
+    Message received = api.receive();
+    System.out.println(received.sender() + ": " + received.payload());
 }
 ```
 
@@ -148,11 +172,15 @@ Demon i klient korzystają z osobnych plików konfiguracyjnych (format `.propert
 | `host`   | Demon: adres IP, na którym nasłuchuje (`0.0.0.0` oznacza wszystkie interfejsy). Klient: adres IP demona, z którym się łączy. | tak |
 | `port`   | Numer portu (1–65535). | tak |
 | `logDir` | Katalog na pliki logów (domyślnie `logs`). | nie |
+| `peers`  | Tylko demon: lista sąsiednich demonów (peerów) w formacie `host:port`, oddzielonych przecinkami, np. `127.0.0.1:5001,127.0.0.1:5002`. Na razie demon zapamiętuje i loguje listę, ale nie łączy się z peerami. | nie |
 
 Przykładowe pliki:
 
 - `daemon/config/daemon.properties`
 - `examples/config/client.properties`
+
+W plikach `.properties` należy używać wyłącznie znaków ASCII w komentarzach
+(plik jest odczytywany jako UTF-8).
 
 ## Logowanie
 
@@ -163,8 +191,9 @@ Każde zdarzenie to jedna linia z datą i godziną, np.:
 2026-12-01 13:01:51.104 INFO    Demon wystartował, nasłuchuje na 127.0.0.1:5000
 ```
 
-Logowane są zarówno zdarzenia pozytywne (start, połączenie, zakończenie pracy), jak i błędy
-(np. nieudane połączenie z demonem, wiadomość bez adresata).
+Logowane są zarówno zdarzenia pozytywne (start, połączenie, zakończenie pracy, dodanie wiadomości do kolejki),
+jak i błędy oraz ostrzeżenia (np. nieudane połączenie z demonem, wiadomość bez adresata,
+wiadomość usunięta, bo adresat nie jest podłączony, usunięcie nieodebranych wiadomości).
 
 - Demon zapisuje logi do pliku `<logDir>/daemon-<port>.log` (oraz wypisuje je na konsolę).
 - Każda instancja API klienta zapisuje logi do osobnego pliku `<logDir>/client-<pid>-<numer>.log`.
@@ -181,56 +210,56 @@ mvn clean package dependency:copy-dependencies
 ```
 
 Poprawne zakończenie kompilacji jest sygnalizowane komunikatem `BUILD SUCCESS`.
+Przed ponowną kompilacją należy zatrzymać uruchomionego demona i klientów (w systemie Windows
+uruchomione procesy blokują pliki `.jar`).
 
 ## Uruchamianie
 
 Polecenia należy wykonywać w katalogu głównym repozytorium.
 Poniższe polecenia są przeznaczone dla macOS i Linux. W systemie Windows zamiast `:` w classpath należy użyć `;`.
 
-### Serwer
+### Demon
 
 ```bash
 java -cp "daemon/target/classes:daemon/target/dependency/*" messaging.daemon.MsgDaemon daemon/config/daemon.properties
 ```
 
-Aby zakończyć działanie serwera, naciśnij `Ctrl+C`. Demon zapisze wtedy w logu informację o zakończeniu pracy.
+Aby zakończyć działanie demona, naciśnij `Ctrl+C`. Demon zapisze wtedy w logu informację o zakończeniu pracy.
 
-### Klient
+### Klient wysyłający wiadomości do samego siebie
 
 W osobnym terminalu, w tym samym katalogu, wykonaj:
 
 ```bash
-java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.Client examples/config/client.properties n
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.Client examples/config/client.properties n adres
 ```
 
-Zamiast `n` należy podać dodatnią liczbę całkowitą określającą liczbę wiadomości wysyłanych przez jedno połączenie TCP.
-Bez podania parametru klient wysyła jedną wiadomość.
-
-Opcjonalny trzeci parametr określa statyczny adres klienta:
-
-```bash
-java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.Client examples/config/client.properties 3 d22e85ca-fce7-4edb-8564-bdd6759f2258
-```
-
-Bez trzeciego parametru API generuje adres dynamiczny.
-Klient wypisuje swój zarejestrowany adres i używa go jako adresata wiadomości testowych.
-Wyświetla odpowiedzi demona i sprawdza zgodność ich danych z wysłanymi wiadomościami
+Zamiast `n` należy podać dodatnią liczbę całkowitą określającą liczbę wiadomości (domyślnie 1).
+Ostatni parametr (`adres`) jest opcjonalny; bez niego klient używa adresu wygenerowanego na czas sesji.
+Klient wysyła wiadomości na własny adres, odbiera je z kolejki w demonie i sprawdza ich zgodność
 (w kolejnych wiadomościach używane są różne dane `payload`, także ze znakami specjalnymi).
 
-### Sprawdzenie rejestracji i czasu trwania sesji
+### Wymiana wiadomości między klientami
 
-Przykład `RegistrationClient` pozostawia połączenie otwarte do naciśnięcia Enter:
-
-```bash
-java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.RegistrationClient examples/config/client.properties
-```
-
-Z podanym adresem statycznym:
+Terminal 1 (odbiorca o adresie `alice`):
 
 ```bash
-java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.RegistrationClient examples/config/client.properties d22e85ca-fce7-4edb-8564-bdd6759f2258
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.ReceiveClient examples/config/client.properties alice
 ```
 
-Dopóki ta sesja jest otwarta, druga próba rejestracji tego samego adresu u tego samego demona
-zakończy się błędem `ADDRESS_IN_USE`. Po zamknięciu poprzedniej sesji i wyrejestrowaniu adresu
-przez demona można użyć go ponownie. Dwa wywołania bez podanego adresu otrzymują różne UUID.
+Terminal 2 (nadawca):
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties alice "Cześć!"
+```
+
+W terminalu 1 pojawi się wiadomość wraz z adresem nadawcy. Jeśli adresat nie jest podłączony,
+wiadomość jest usuwana, a demon zapisuje ostrzeżenie w logu.
+
+### Rejestracja adresu
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.RegistrationClient examples/config/client.properties adres
+```
+
+Klient rejestruje adres (opcjonalny parametr `adres`) i utrzymuje sesję do naciśnięcia Enter.

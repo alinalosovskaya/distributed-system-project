@@ -18,9 +18,7 @@ public class SendClient {
             SendResult result = api.send(Message.to(args[1], args[2]));
 
             if (!result.isSuccess()) {
-                throw new IOException("Błąd wysyłania [" + result.code() + "]: "
-                        + result.errorMessage());
-            }
+                throw new IOException("Błąd wysyłania [" + result.code() + "]: " + result.errorMessage());}
 
             System.out.println("Wysłano z adresu " + api.address() + " do " + args[1]);
         }
