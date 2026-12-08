@@ -31,6 +31,12 @@ public class MsgDaemon {
 
             log.info("Demon wystartował, nasłuchuje na " + config.host() + ":" + config.port());
 
+            if (config.peers().isEmpty()) {
+                log.info("Brak skonfigurowanych peerów");
+            } else {
+                log.info("Skonfigurowani peerzy: " + config.peers());
+            }
+
             while (true) {
                 Socket socket = serverSocket.accept();
                 new Thread(() -> ClientHandler.handle(socket, registry, log)).start();

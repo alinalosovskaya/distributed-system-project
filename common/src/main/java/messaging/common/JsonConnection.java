@@ -17,11 +17,9 @@ public class JsonConnection implements AutoCloseable {
     private final Writer output;
 
     public JsonConnection(Socket socket) throws IOException {
-        parser = mapper.getFactory().createParser(new InputStreamReader(
-                socket.getInputStream(), StandardCharsets.UTF_8));
+        parser = mapper.getFactory().createParser(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
 
-        output = new OutputStreamWriter(
-                socket.getOutputStream(), StandardCharsets.UTF_8);
+        output = new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8);
     }
 
     public Message read() throws IOException {
@@ -31,9 +29,7 @@ public class JsonConnection implements AutoCloseable {
     public <T> T read(Class<T> type) throws IOException {
         JsonNode node = mapper.readTree(parser);
 
-        if (node == null) {
-            return null;
-        }
+        if (node == null) {  return null;  }
 
         return mapper.treeToValue(node, type);
     }
@@ -45,7 +41,5 @@ public class JsonConnection implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IOException {
-        parser.close();
-    }
+    public void close() throws IOException {  parser.close(); }
 }
