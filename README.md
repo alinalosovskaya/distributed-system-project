@@ -28,18 +28,10 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 11. Dodano logowanie z użyciem `java.util.logging` – demon i każda instancja API klienta zapisują logi do osobnych plików.
 12. Usunięto serwer sekwencyjny – pozostał wyłącznie serwer współbieżny.
 
-## Bieżące zadania z backlogu
+## Ostatnie zmiany
 
-| Id | Zrealizowany zakres |
-|----|--------------------|
-| 12 | Rejestracja statycznego lub dynamicznego adresu klienta, potwierdzenie przez demona, odrzucanie zajętego adresu i wyrejestrowanie po rozłączeniu. |
-| 13 | Narzędzie `AddressGenerator` do generowania adresów UUID. |
-| 14 | Pole `sender` w klasie `Message`, ustawiane automatycznie przez `MsgApi.send` na adres zarejestrowany przez klienta. |
-| 15 | Dostarczenie lokalne: demon nie jest już serwerem echo. Wiadomość trafia do kolejki FIFO adresata, jeśli jest on podłączony do demona; w przeciwnym razie jest usuwana. Nieodebrane wiadomości są usuwane po zakończeniu pracy adresata. |
-| 16 | Lista peerów (sąsiednich demonów) w konfiguracji demona. |
-| 17 | Pakiet `messaging` oraz nazwa demona `MsgDaemon`. |
-| 18 | Niezależny odbiór i wysyłanie w obu kierunkach, automatyczne przesyłanie wiadomości przez demona, pakiety JSON z polem `type`. |
-| 22 | `receive(timeoutMillis)` z ograniczonym czasem oczekiwania i wyjątkiem `TimeoutException`. |
+**Zadanie 18 z backlogu:** dodano niezależną komunikację w obu kierunkach między klientem a demonem, bez żądania `Request.RECEIVE`.
+**Zadanie 22 z backlogu:** dodano `receive(timeoutMillis)`, czyli ograniczenie czasu oczekiwania na wiadomość. Przekroczenie limitu nie zamyka połączenia.
 
 ## Skład zespołu
 1. Alina Lasouskaya
