@@ -26,6 +26,10 @@ public class JsonConnection implements AutoCloseable {
         return read(Message.class);
     }
 
+    public ProtocolPacket readPacket() throws IOException {
+        return read(ProtocolPacket.class);
+    }
+
     public <T> T read(Class<T> type) throws IOException {
         JsonNode node = mapper.readTree(parser);
 
@@ -34,7 +38,8 @@ public class JsonConnection implements AutoCloseable {
         return mapper.treeToValue(node, type);
     }
 
-    public void send(Object value) throws IOException {
+    // Zapisy różnych wątków nie mogą przeplatać fragmentów pakietów JSON.
+    public synchronized void send(Object value) throws IOException {
         output.write(mapper.writeValueAsString(value));
         output.write("\n");
         output.flush();

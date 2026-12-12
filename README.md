@@ -38,6 +38,8 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 | 15 | Dostarczenie lokalne: demon nie jest już serwerem echo. Wiadomość trafia do kolejki FIFO adresata, jeśli jest on podłączony do demona; w przeciwnym razie jest usuwana. Nieodebrane wiadomości są usuwane po zakończeniu pracy adresata. |
 | 16 | Lista peerów (sąsiednich demonów) w konfiguracji demona. |
 | 17 | Pakiet `messaging` oraz nazwa demona `MsgDaemon`. |
+| 18 | Niezależny odbiór i wysyłanie w obu kierunkach, automatyczne przesyłanie wiadomości przez demona, pakiety JSON z polem `type`. |
+| 22 | `receive(timeoutMillis)` z ograniczonym czasem oczekiwania i wyjątkiem `TimeoutException`. |
 
 ## Skład zespołu
 1. Alina Lasouskaya
@@ -53,79 +55,81 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 
 Projekt jest wielomodułowym projektem Maven. Kod źródłowy znajduje się w `src/main/java/messaging` każdego modułu.
 
-- `common` – klasy wspólne: `Message`, żądania i odpowiedzi protokołu (`Request`, `ReceiveResponse`, `RegistrationRequest`, `RegistrationResult`), generator adresów (`AddressGenerator`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`, `Peer`) oraz logowanie (`Logs`).
+- `common` – klasy wspólne: `Message`, pakiety protokołu (`ProtocolPacket`, `RegistrationRequest`, `RegistrationResult`), generator adresów (`AddressGenerator`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`, `Peer`) oraz logowanie (`Logs`).
 - `api` – API klienta (`MsgApi`): rejestracja adresu, wysyłanie i odbieranie wiadomości oraz wynik wysyłania (`SendResult`). Zależy od `common`.
 - `daemon` – demon współbieżny (`MsgDaemon`), rejestr klientów z kolejkami wiadomości (`ClientRegistry`) oraz obsługa połączenia klienta (`ClientHandler`). Zależy od `common`.
-- `examples` – przykładowi klienci: `Client`, `SendClient`, `ReceiveClient` i `RegistrationClient`. Zależą od `api`.
+- `examples` – przykładowi klienci: `Client`, `SendClient`, `ReceiveClient`, `RegistrationClient` i `AsyncDemoClient`. Zależą od `api`.
 
-Demon uruchamia obsługę każdego klienta (`ClientHandler`) w osobnym wątku.
+Po rejestracji klienta demon ma dla jego połączenia dwa niezależne wątki:
+jeden czyta pakiety od klienta, a drugi pobiera wiadomości z jego kolejki i wysyła je do klienta.
+Każdy obiekt `MsgApi` uruchamia własny wątek odczytu, który stale odbiera pakiety i umieszcza
+wiadomości w lokalnej kolejce aplikacji. `JsonConnection.send` synchronizuje zapisy,
+żeby równoczesne wywołania nie przeplatały fragmentów JSON.
 
 Pliki konfiguracyjne znajdują się w `daemon/config` (demon) oraz `examples/config` (klient).
 
 ## Protokół połączenia
 
+Każdy obiekt JSON jest pakietem `ProtocolPacket` z polem `type`.
+Odbiorca odczytuje pakiet, sprawdza jego typ i obsługuje odpowiednią zawartość.
+Nie wybiera przed odczytem innej klasy na podstawie oczekiwanej kolejności JSON.
+Kolejność wiadomości użytkowych nadal jest FIFO.
+
 ### Rejestracja klienta
 
-Pierwszym obiektem JSON wysyłanym przez klienta jest prośba o rejestrację:
+Pierwszy pakiet klienta rejestruje jego adres:
 
 ```json
-{"address":"d22e85ca-fce7-4edb-8564-bdd6759f2258"}
+{"type":"REGISTER","registrationRequest":{"address":"alice"}}
 ```
 
-Demon odpowiada potwierdzeniem:
+Potwierdzenie demona:
 
 ```json
-{"code":"OK","errorMessage":null}
+{"type":"REGISTER_RESULT","registrationResult":{"code":"OK","errorMessage":null}}
 ```
 
 Możliwe kody odpowiedzi to `OK`, `INVALID_ADDRESS` i `ADDRESS_IN_USE`.
 Adres może należeć tylko do jednego aktywnego klienta danego demona.
 Niepusty adres statyczny jest używany dokładnie w postaci podanej przez klienta;
-demon nie wymaga formatu UUID. Pusty adres lub zajęty adres powoduje odrzucenie rejestracji i zamknięcie połączenia.
+demon nie wymaga formatu UUID. Pusty lub zajęty adres powoduje odrzucenie rejestracji.
 
-`MsgApi` czeka na potwierdzenie rejestracji przed udostępnieniem połączenia aplikacji.
+Wątek odczytu API rozpoznaje potwierdzenie po typie pakietu.
+Konstruktor czeka na potwierdzenie przed udostępnieniem API aplikacji.
 Odrzucenie rejestracji jest zgłaszane jako `IOException`.
 Po wykryciu zamknięcia połączenia demon usuwa wpis z rejestru adresów.
 
-### Wiadomości
+### Asynchroniczne wiadomości
 
-Wiadomość jest obiektem JSON:
+Ten sam format pakietu jest używany w obu kierunkach:
 
 ```json
-{"sender": "adres-nadawcy", "recipient": "adres-adresata", "payload": "treść wiadomości"}
+{"type":"MESSAGE","message":{"sender":"alice","recipient":"bob","payload":"Cześć!"}}
 ```
 
-- `sender` – adres nadawcy; ustawiany automatycznie przez `MsgApi.send` (a następnie przez demona) na adres zarejestrowany przez nadawcę.
-- `recipient` – adres adresata (wymagany, nie może być pusty).
+- `sender` – ustawiany przez API i demona na zarejestrowany adres nadawcy.
+- `recipient` – niepusty adres adresata.
 - `payload` – przesyłane dane (na razie tekst).
 
-### Żądania klienta po rejestracji
+Demon dodaje wiadomość do kolejki aktywnego adresata. Jego wątek wysyłania pobiera ją
+z kolejki i przesyła natychmiast, bez żądania odbioru od klienta.
+Jeżeli adresat jest nieaktywny, wiadomość jest usuwana i zdarzenie jest logowane.
+Bufor dla niezarejestrowanych adresatów należy do osobnego zadania 21.
 
-Po udanej rejestracji klient wysyła żądania przez to samo połączenie TCP, jedno po drugim:
+`MsgApi.receive()` nie wysyła żadnego pakietu. Czeka na wiadomość w lokalnej kolejce API,
+zasilanej przez wątek odczytu. Aplikacja może w tym samym czasie wywoływać `send`.
+Przy powolnym odbiorcy blokowanie zapisu jego połączenia nie zatrzymuje odczytu danych
+od tego klienta ani obsługi innych klientów.
 
-```json
-{"type":"SEND","message":{"sender":"...","recipient":"adres","payload":"treść"}}
-{"type":"RECEIVE","message":null}
-```
+`SendResult.Code.OK` oznacza zapisanie pakietu do połączenia TCP.
+Nie jest potwierdzeniem odczytania wiadomości przez adresata.
+Dostarczenie nadal odbywa się lokalnie, pomiędzy klientami tego samego demona.
 
-- `SEND` – demon dodaje wiadomość do kolejki adresata, o ile adresat jest w tym momencie
-  podłączony do demona. W przeciwnym razie wiadomość jest usuwana, a demon zapisuje to w logu.
-  Demon nie odpowiada na `SEND`. Pole `sender` jest zawsze ustawiane na adres zarejestrowany przez nadawcę.
-- `RECEIVE` – demon odpowiada obiektem `{"message": ...}` z najstarszą wiadomością z kolejki klienta
-  albo `{"message": null}`, jeśli kolejka jest pusta (demon czeka do jednej sekundy na nową wiadomość).
-  `MsgApi.receive` powtarza zapytanie, dopóki nie otrzyma wiadomości.
-
-Kolejka każdego adresata jest kolejką FIFO: za każdym razem `receive` zwraca najstarszą wiadomość.
-Gdy klient kończy działanie, jego nieodebrane wiadomości są usuwane, a demon zapisuje to w logu.
-Dostarczanie jest na razie wyłącznie lokalne (do klientów podłączonych do tego samego demona).
-
-Klient w Javie nie operuje na JSON, tylko na obiektach:
+Klient w Javie operuje na obiektach:
 
 ```java
 try (MsgApi api = new MsgApi(Path.of("examples/config/client.properties"))) {
-    System.out.println("Adres klienta: " + api.address());
-
-    SendResult result = api.send(Message.to("adres-adresata", "Cześć!"));
+    SendResult result = api.send(Message.to(api.address(), "Cześć!"));
     if (!result.isSuccess()) {
         throw new IOException(result.errorMessage());
     }
@@ -134,6 +138,32 @@ try (MsgApi api = new MsgApi(Path.of("examples/config/client.properties"))) {
     System.out.println(received.sender() + ": " + received.payload());
 }
 ```
+
+### Odbiór z timeoutem
+
+```java
+try {
+    Message received = api.receive(2000);
+    System.out.println(received.payload());
+} catch (TimeoutException e) {
+    System.out.println("Brak wiadomości w ciągu dwóch sekund.");
+}
+```
+
+`TimeoutException` pochodzi z `java.util.concurrent`.
+
+- `receive()` czeka bez limitu czasu.
+- `receive(timeoutMillis)` czeka najwyżej podaną liczbę milisekund.
+- Zero sprawdza aktualny bufor bez czekania; wartość ujemna powoduje `IllegalArgumentException`.
+- Brak wiadomości w zadanym czasie powoduje `TimeoutException`.
+- Timeout nie zamyka połączenia. Można później ponownie odbierać i wysyłać.
+- Przerwanie oczekującego wątku powoduje `InterruptedIOException` i zachowuje flagę przerwania.
+- Zamknięcie API lub błąd połączenia budzi oczekujące wywołania, które otrzymują `IOException`.
+
+Limit dotyczy oczekiwania na gotową wiadomość w kolejce aplikacji.
+Nie przerywa parsera JSON ani odczytu części pakietu z TCP.
+Wiadomości zbuforowane przed końcem strumienia można odebrać przed zgłoszeniem EOF.
+Jawne `close()` zamyka sesję i usuwa nieodebrane wiadomości z bufora API.
 
 ## Adresy klientów
 
@@ -210,6 +240,7 @@ mvn clean package dependency:copy-dependencies
 ```
 
 Poprawne zakończenie kompilacji jest sygnalizowane komunikatem `BUILD SUCCESS`.
+Ta wersja zmienia format pakietów JSON: demon i API trzeba zaktualizować razem.
 Przed ponowną kompilacją należy zatrzymać uruchomionego demona i klientów (w systemie Windows
 uruchomione procesy blokują pliki `.jar`).
 
@@ -226,6 +257,26 @@ java -cp "daemon/target/classes:daemon/target/dependency/*" messaging.daemon.Msg
 
 Aby zakończyć działanie demona, naciśnij `Ctrl+C`. Demon zapisze wtedy w logu informację o zakończeniu pracy.
 
+### Demonstracja asynchronicznego odbioru i timeoutu
+
+Przy działającym demonie, w drugim terminalu:
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.AsyncDemoClient examples/config/client.properties
+```
+
+Program tworzy dwóch klientów, uruchamia odbiór w obu, wysyła wiadomości w obu kierunkach,
+sprawdza timeout pustej kolejki oraz ponowne odebranie wiadomości po timeoutcie.
+
+Oczekiwane linie po wypisaniu adresów:
+
+```text
+A odebrał: Wiadomość od B
+B odebrał: Wiadomość od A
+Timeout po 1000 ms: brak wiadomości.
+Po timeout: Połączenie nadal działa
+```
+
 ### Klient wysyłający wiadomości do samego siebie
 
 W osobnym terminalu, w tym samym katalogu, wykonaj:
@@ -236,7 +287,7 @@ java -cp "examples/target/classes:examples/target/dependency/*" messaging.exampl
 
 Zamiast `n` należy podać dodatnią liczbę całkowitą określającą liczbę wiadomości (domyślnie 1).
 Ostatni parametr (`adres`) jest opcjonalny; bez niego klient używa adresu wygenerowanego na czas sesji.
-Klient wysyła wiadomości na własny adres, odbiera je z kolejki w demonie i sprawdza ich zgodność
+Klient wysyła wiadomości na własny adres, odbiera je przez bufor API i sprawdza ich zgodność
 (w kolejnych wiadomościach używane są różne dane `payload`, także ze znakami specjalnymi).
 
 ### Wymiana wiadomości między klientami
