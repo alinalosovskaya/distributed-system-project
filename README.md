@@ -31,6 +31,7 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 ## Ostatnie zmiany
 
 **Zadanie 18 z backlogu:** dodano niezależną komunikację w obu kierunkach między klientem a demonem, bez żądania `Request.RECEIVE`.
+
 **Zadanie 22 z backlogu:** dodano `receive(timeoutMillis)`, czyli ograniczenie czasu oczekiwania na wiadomość. Przekroczenie limitu nie zamyka połączenia.
 
 ## Skład zespołu
