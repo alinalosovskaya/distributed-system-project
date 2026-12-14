@@ -27,12 +27,28 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 10. Dodano konfigurację z pliku `.properties` (adres IP i numer portu), osobną dla demona i dla klienta. Ścieżka do pliku jest parametrem uruchomienia.
 11. Dodano logowanie z użyciem `java.util.logging` – demon i każda instancja API klienta zapisują logi do osobnych plików.
 12. Usunięto serwer sekwencyjny – pozostał wyłącznie serwer współbieżny.
+13. Dodano przykładowych klientów `PingServer` (odsyła wiadomości do nadawców) i `ForwardServer` (przesyła wiadomości pod wskazany adres).
+14. Dodano bufor wiadomości dla niezarejestrowanych adresatów – wiadomości czekają w demonie, aż adresat się zarejestruje.
 
 ## Ostatnie zmiany
 
 **Zadanie 18 z backlogu:** dodano niezależną komunikację w obu kierunkach między klientem a demonem, bez żądania `Request.RECEIVE`.
 
 **Zadanie 22 z backlogu:** dodano `receive(timeoutMillis)`, czyli ograniczenie czasu oczekiwania na wiadomość. Przekroczenie limitu nie zamyka połączenia.
+
+**Zadanie 19 z backlogu:** dodano przykładowego klienta `PingServer`, który odsyła każdą wiadomość do jej nadawcy.
+
+**Zadanie 20 z backlogu:** dodano przykładowego klienta `ForwardServer`, który przesyła każdą wiadomość pod jeden wskazany adres (parametr uruchomienia).
+
+**Zadanie 21 z backlogu:** dodano bufor wiadomości dla niezarejestrowanych adresatów. Gdy adresat się zarejestruje, demon przenosi jego wiadomości z bufora do jego kolejki.
+
+## Odbiór pakietów różnych typów w dowolnej kolejności
+
+Każdy pakiet wysyłany przez TCP jest obiektem JSON `ProtocolPacket` z polem `type`
+(`REGISTER`, `REGISTER_RESULT`, `MESSAGE`). Odbiorca zawsze odczytuje `ProtocolPacket` i dopiero po wartości
+`type` decyduje, jak go obsłużyć, więc nie musi znać kolejności pakietów z góry. Konstruktor rekordu sprawdza,
+czy zawartość odpowiada typowi. Alternatywą jest wbudowany w Jackson polimorfizm
+(`@JsonTypeInfo` i `@JsonSubTypes`), ale obecne rozwiązanie jest prostsze i łatwiej je zweryfikować.
 
 ## Skład zespołu
 1. Alina Lasouskaya
@@ -51,7 +67,7 @@ Projekt jest wielomodułowym projektem Maven. Kod źródłowy znajduje się w `s
 - `common` – klasy wspólne: `Message`, pakiety protokołu (`ProtocolPacket`, `RegistrationRequest`, `RegistrationResult`), generator adresów (`AddressGenerator`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`, `Peer`) oraz logowanie (`Logs`).
 - `api` – API klienta (`MsgApi`): rejestracja adresu, wysyłanie i odbieranie wiadomości oraz wynik wysyłania (`SendResult`). Zależy od `common`.
 - `daemon` – demon współbieżny (`MsgDaemon`), rejestr klientów z kolejkami wiadomości (`ClientRegistry`) oraz obsługa połączenia klienta (`ClientHandler`). Zależy od `common`.
-- `examples` – przykładowi klienci: `Client`, `SendClient`, `ReceiveClient`, `RegistrationClient` i `AsyncDemoClient`. Zależą od `api`.
+- `examples` – przykładowi klienci: `Client`, `SendClient`, `ReceiveClient`, `RegistrationClient`, `AsyncDemoClient`, `PingServer` i `ForwardServer`. Zależą od `api`.
 
 Po rejestracji klienta demon ma dla jego połączenia dwa niezależne wątki:
 jeden czyta pakiety od klienta, a drugi pobiera wiadomości z jego kolejki i wysyła je do klienta.
@@ -106,8 +122,11 @@ Ten sam format pakietu jest używany w obu kierunkach:
 
 Demon dodaje wiadomość do kolejki aktywnego adresata. Jego wątek wysyłania pobiera ją
 z kolejki i przesyła natychmiast, bez żądania odbioru od klienta.
-Jeżeli adresat jest nieaktywny, wiadomość jest usuwana i zdarzenie jest logowane.
-Bufor dla niezarejestrowanych adresatów należy do osobnego zadania 21.
+Jeżeli adresat nie jest zarejestrowany, wiadomość trafia do wspólnego bufora demona.
+Gdy nowy klient rejestruje swój adres, demon przeszukuje bufor i przenosi do jego kolejki
+wiadomości do niego adresowane (w kolejności ich nadania), a następnie je wysyła.
+Bufor nie ma na razie ograniczenia rozmiaru ani czasu przechowywania.
+Jeżeli podłączony klient się rozłącza, nieodebrane wiadomości z jego kolejki są usuwane i logowane.
 
 `MsgApi.receive()` nie wysyła żadnego pakietu. Czeka na wiadomość w lokalnej kolejce API,
 zasilanej przez wątek odczytu. Aplikacja może w tym samym czasie wywoływać `send`.
@@ -122,25 +141,25 @@ Klient w Javie operuje na obiektach:
 
 ```java
 try (MsgApi api = new MsgApi(Path.of("examples/config/client.properties"))) {
-    SendResult result = api.send(Message.to(api.address(), "Cześć!"));
-    if (!result.isSuccess()) {
+        SendResult result = api.send(Message.to(api.address(), "Cześć!"));
+        if (!result.isSuccess()) {
         throw new IOException(result.errorMessage());
-    }
+        }
 
-    Message received = api.receive();
-    System.out.println(received.sender() + ": " + received.payload());
-}
+        Message received = api.receive();
+        System.out.println(received.sender() + ": " + received.payload());
+        }
 ```
 
 ### Odbiór z timeoutem
 
 ```java
 try {
-    Message received = api.receive(2000);
-    System.out.println(received.payload());
-} catch (TimeoutException e) {
-    System.out.println("Brak wiadomości w ciągu dwóch sekund.");
-}
+        Message received = api.receive(2000);
+        System.out.println(received.payload());
+        } catch (TimeoutException e) {
+        System.out.println("Brak wiadomości w ciągu dwóch sekund.");
+        }
 ```
 
 `TimeoutException` pochodzi z `java.util.concurrent`.
@@ -181,8 +200,8 @@ Przykład użycia wcześniej zapisanego adresu:
 try (MsgApi api = new MsgApi(
         Path.of("examples/config/client.properties"),
         "d22e85ca-fce7-4edb-8564-bdd6759f2258")) {
-    System.out.println(api.address());
-}
+        System.out.println(api.address());
+        }
 ```
 
 ## Konfiguracja
@@ -216,7 +235,7 @@ Każde zdarzenie to jedna linia z datą i godziną, np.:
 
 Logowane są zarówno zdarzenia pozytywne (start, połączenie, zakończenie pracy, dodanie wiadomości do kolejki),
 jak i błędy oraz ostrzeżenia (np. nieudane połączenie z demonem, wiadomość bez adresata,
-wiadomość usunięta, bo adresat nie jest podłączony, usunięcie nieodebranych wiadomości).
+wiadomość zapisana w buforze, bo adresat nie jest zarejestrowany, przeniesienie wiadomości z bufora, usunięcie nieodebranych wiadomości).
 
 - Demon zapisuje logi do pliku `<logDir>/daemon-<port>.log` (oraz wypisuje je na konsolę).
 - Każda instancja API klienta zapisuje logi do osobnego pliku `<logDir>/client-<pid>-<numer>.log`.
@@ -297,8 +316,8 @@ Terminal 2 (nadawca):
 java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties alice "Cześć!"
 ```
 
-W terminalu 1 pojawi się wiadomość wraz z adresem nadawcy. Jeśli adresat nie jest podłączony,
-wiadomość jest usuwana, a demon zapisuje ostrzeżenie w logu.
+W terminalu 1 pojawi się wiadomość wraz z adresem nadawcy. Jeśli adresat nie jest jeszcze zarejestrowany, wiadomość czeka
+w buforze demona i zostanie dostarczona po rejestracji adresu (także gdy nadawca zdążył się już rozłączyć).
 
 ### Rejestracja adresu
 
@@ -307,3 +326,62 @@ java -cp "examples/target/classes:examples/target/dependency/*" messaging.exampl
 ```
 
 Klient rejestruje adres (opcjonalny parametr `adres`) i utrzymuje sesję do naciśnięcia Enter.
+
+### Ping serwer
+
+Klient, który odsyła każdą odebraną wiadomość do jej nadawcy. Przy działającym demonie:
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.PingServer examples/config/client.properties ping
+```
+
+W drugim terminalu `SendClient` z czwartym parametrem czeka na odpowiedź (czas w milisekundach):
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties ping "Hello" 3000
+```
+
+Oczekiwany wynik: `Odpowiedź od ping: Hello`. Ping serwer pomija wiadomości od samego siebie,
+żeby nie wpaść w nieskończoną pętlę.
+
+### Forward serwer
+
+Klient, który każdą odebraną wiadomość przesyła dalej pod jeden wskazany adres (treść bez zmian):
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.ForwardServer examples/config/client.properties <własny adres> <adres docelowy>
+```
+
+Przykład łańcucha klient → `fwd1` → `fwd2` → `ping` (każdy w osobnym terminalu, przy działającym demonie):
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.PingServer examples/config/client.properties ping
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.ForwardServer examples/config/client.properties fwd2 ping
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.ForwardServer examples/config/client.properties fwd1 fwd2
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties fwd1 "Lancuch" 2500
+```
+
+Wiadomość przechodzi przez `fwd1` i `fwd2` do `ping`. Odpowiedź ping serwera trafia do `fwd2`, który jej
+nie przesyła z powrotem do ping serwera (zabezpieczenie przed pętlą). Klient nie dostaje odpowiedzi,
+bo `fwd1` i `fwd2` przesyłają wiadomość jako nowy nadawca – przebieg widać w konsolach serwerów.
+
+### Bufor dla niezarejestrowanych adresatów
+
+Najpierw wysyłamy wiadomości na adres, którego jeszcze nie ma, a potem rejestrujemy go odbiorcą:
+
+```bash
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties pozniej "Pierwsza"
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties pozniej "Druga"
+java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.ReceiveClient examples/config/client.properties pozniej
+```
+
+Odbiorca otrzymuje obie wiadomości w kolejności nadania. W logu demona widać wpisy o zapisaniu
+wiadomości w buforze oraz o przeniesieniu ich po rejestracji adresu.
+
+## Znane ograniczenia
+
+- Bufor wiadomości dla niezarejestrowanych adresatów nie ma ograniczenia rozmiaru ani czasu przechowywania.
+- Nieodebrane wiadomości z kolejki rozłączającego się klienta są usuwane (i logowane).
+- `SendResult.Code.OK` oznacza zapisanie pakietu do połączenia z demonem, a nie dostarczenie go adresatowi.
+- Peerzy z pliku konfiguracyjnego demona są na razie tylko zapamiętywani i logowani.
+- Brak automatycznych testów; przykładowi klienci służą jako testy ręczne.

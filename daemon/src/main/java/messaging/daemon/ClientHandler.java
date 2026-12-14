@@ -47,6 +47,9 @@ final class ClientHandler {
             connection.send(ProtocolPacket.registered(
                     new RegistrationResult(RegistrationResult.Code.OK, null)));
             log.info("Zarejestrowano klienta " + client + " pod adresem " + address);
+            if (!queue.isEmpty()) {
+                log.info("Przeniesiono z bufora " + queue.size() + " wiadomości dla adresu " + address);
+            }
 
             BlockingQueue<Message> outgoing = queue;
             String registeredAddress = address;
@@ -128,7 +131,7 @@ final class ClientHandler {
         if (registry.deliver(outgoing)) {
             log.info("Dodano do kolejki adresata " + outgoing.recipient() + ": " + outgoing);
         } else {
-            log.warning("Usunięto wiadomość, adresat nie jest podłączony: " + outgoing);
+            log.info("Adresat nie jest zarejestrowany, wiadomość trafiła do bufora: " + outgoing);
         }
     }
 }
