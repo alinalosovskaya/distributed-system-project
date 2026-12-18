@@ -1,6 +1,7 @@
 package messaging.api;
 
 import messaging.common.AddressGenerator;
+import messaging.common.Address;
 import messaging.common.Config;
 import messaging.common.JsonConnection;
 import messaging.common.Logs;
@@ -29,7 +30,7 @@ public class MsgApi implements AutoCloseable {
     private final Logger log;
     private final Socket socket;
     private final JsonConnection connection;
-    private final String address;
+    private volatile String address;
     private final Thread readerThread;
     private final BlockingQueue<Incoming> incoming = new LinkedBlockingQueue<>();
     private final CompletableFuture<RegistrationResult> registration = new CompletableFuture<>();
@@ -98,7 +99,12 @@ public class MsgApi implements AutoCloseable {
                 throw new IOException("Rejestracja adresu " + address
                         + " odrzucona [" + result.code() + "]: " + result.errorMessage());
             }
-            log.info("Zarejestrowano adres klienta " + address + " u demona " + daemonAddress);
+            this.address = Address.parse(result.address()).toString();
+            Address requested = Address.qualify(address, Address.parse(this.address).domain());
+            if (!requested.toString().equals(this.address)) {
+                throw new IOException("Demon potwierdził inny adres niż żądany: " + this.address);
+            }
+            log.info("Zarejestrowano adres klienta " + this.address + " u demona " + daemonAddress);
         } catch (IOException | RuntimeException e) {
             stop(e instanceof IOException io ? io : new IOException("Błąd rejestracji.", e));
             awaitReaderShutdown();
@@ -122,7 +128,13 @@ public class MsgApi implements AutoCloseable {
             return new SendResult(SendResult.Code.IO_ERROR, failure.getMessage());
         }
 
-        Message outgoing = new Message(address, message.recipient(), message.payload());
+        Message outgoing;
+        try {
+            Address recipient = Address.qualify(message.recipient(), Address.parse(address).domain());
+            outgoing = new Message(address, recipient.toString(), message.payload());
+        } catch (IllegalArgumentException e) {
+            return new SendResult(SendResult.Code.INVALID_MESSAGE, e.getMessage());
+        }
         try {
             connection.send(ProtocolPacket.message(outgoing));
             log.info("Wysłano wiadomość: " + outgoing);

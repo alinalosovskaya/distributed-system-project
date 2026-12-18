@@ -1,6 +1,7 @@
 package messaging.daemon;
 
 import messaging.common.JsonConnection;
+import messaging.common.Address;
 import messaging.common.Message;
 import messaging.common.ProtocolPacket;
 import messaging.common.RegistrationResult;
@@ -11,7 +12,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.logging.Logger;
 
 final class ClientHandler {
-    static void handle(Socket socket, ClientRegistry registry, Logger log) {
+    static void handle(Socket socket, MessageRouter router, Logger log) {
+        ClientRegistry registry = router.clients();
         String client = String.valueOf(socket.getRemoteSocketAddress());
         log.info("Połączył się klient " + client);
         String address = null;
@@ -27,11 +29,12 @@ final class ClientHandler {
                 throw new IOException("Pierwszy pakiet klienta musi mieć typ REGISTER.");
             }
 
-            address = first.registrationRequest().address();
-            if (address == null || address.isBlank()) {
-                log.warning("Odrzucono rejestrację klienta " + client + ": pusty adres");
+            try {
+                address = router.registrationAddress(first.registrationRequest().address());
+            } catch (IllegalArgumentException e) {
+                log.warning("Odrzucono rejestrację klienta " + client + ": " + e.getMessage());
                 connection.send(ProtocolPacket.registered(new RegistrationResult(
-                        RegistrationResult.Code.INVALID_ADDRESS, "Adres klienta nie może być pusty.")));
+                        RegistrationResult.Code.INVALID_ADDRESS, e.getMessage())));
                 return;
             }
 
@@ -45,7 +48,7 @@ final class ClientHandler {
             }
 
             connection.send(ProtocolPacket.registered(
-                    new RegistrationResult(RegistrationResult.Code.OK, null)));
+                    new RegistrationResult(RegistrationResult.Code.OK, null, address)));
             log.info("Zarejestrowano klienta " + client + " pod adresem " + address);
             if (!queue.isEmpty()) {
                 log.info("Przeniesiono z bufora " + queue.size() + " wiadomości dla adresu " + address);
@@ -64,7 +67,7 @@ final class ClientHandler {
                 if (packet.type() != ProtocolPacket.Type.MESSAGE) {
                     throw new IOException("Nieoczekiwany pakiet klienta: " + packet.type());
                 }
-                handleSend(packet.message(), address, client, registry, log);
+                handleSend(packet.message(), address, client, router, log);
             }
         } catch (IOException e) {
             log.warning("Błąd obsługi klienta " + client + ": " + e.getMessage());
@@ -121,17 +124,13 @@ final class ClientHandler {
     }
 
     private static void handleSend(Message message, String sender, String client,
-                                   ClientRegistry registry, Logger log) {
-        if (message.recipient() == null || message.recipient().isBlank()) {
-            log.warning("Klient " + client + " wysłał wiadomość bez adresata: " + message);
-            return;
-        }
-
-        Message outgoing = new Message(sender, message.recipient(), message.payload());
-        if (registry.deliver(outgoing)) {
-            log.info("Dodano do kolejki adresata " + outgoing.recipient() + ": " + outgoing);
-        } else {
-            log.info("Adresat nie jest zarejestrowany, wiadomość trafiła do bufora: " + outgoing);
+                                   MessageRouter router, Logger log) {
+        try {
+            String recipient = Address.qualify(message.recipient(), router.domain()).toString();
+            // Adres nadawcy pochodzi z rejestracji, a nie z pola dostarczonego przez klienta.
+            router.route(new Message(sender, recipient, message.payload()));
+        } catch (IllegalArgumentException e) {
+            log.warning("Klient " + client + " wysłał niepoprawnego adresata: " + e.getMessage());
         }
     }
 }

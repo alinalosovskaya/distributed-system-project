@@ -3,6 +3,7 @@ package messaging.example;
 import messaging.api.MsgApi;
 import messaging.api.SendResult;
 import messaging.common.Message;
+import messaging.common.Address;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -18,9 +19,8 @@ public class ForwardServer {
             System.exit(1);
         }
 
-        String target = args[2];
-
         try (MsgApi api = new MsgApi(Path.of(args[0]), args[1])) {
+            String target = Address.qualify(args[2], Address.parse(api.address()).domain()).toString();
             System.out.println("Forward serwer " + api.address() + " przesyła wiadomości na adres " + target
                     + " (Ctrl+C kończy)");
 

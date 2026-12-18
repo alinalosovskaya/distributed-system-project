@@ -42,6 +42,10 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 
 **Zadanie 21 z backlogu:** dodano bufor wiadomości dla niezarejestrowanych adresatów. Gdy adresat się zarejestruje, demon przenosi jego wiadomości z bufora do jego kolejki.
 
+**Zadanie 23 z backlogu:** dodano własną domenę demona, tablicę routingu oraz pełne adresy `adres_lokalny@domena`.
+
+**Zadanie 25 z backlogu:** dodano reguły routingu i kolejki dla zdalnych peerów. Transport tych kolejek przez TCP oraz connect/reconnect zostaną podłączone w zadaniu 24. Obecne testy zastępują połączenia między demonami transportem pamięciowym.
+
 ## Odbiór pakietów różnych typów w dowolnej kolejności
 
 Każdy pakiet wysyłany przez TCP jest obiektem JSON `ProtocolPacket` z polem `type`
@@ -64,9 +68,9 @@ czy zawartość odpowiada typowi. Alternatywą jest wbudowany w Jackson polimorf
 
 Projekt jest wielomodułowym projektem Maven. Kod źródłowy znajduje się w `src/main/java/messaging` każdego modułu.
 
-- `common` – klasy wspólne: `Message`, pakiety protokołu (`ProtocolPacket`, `RegistrationRequest`, `RegistrationResult`), generator adresów (`AddressGenerator`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`, `Peer`) oraz logowanie (`Logs`).
+- `common` – klasy wspólne: `Message`, adres logiczny (`Address`), pakiety protokołu (`ProtocolPacket`, `RegistrationRequest`, `RegistrationResult`), generator adresów (`AddressGenerator`), odczytywanie i wysyłanie JSON (`JsonConnection`), konfiguracja (`Config`, `Peer`) oraz logowanie (`Logs`).
 - `api` – API klienta (`MsgApi`): rejestracja adresu, wysyłanie i odbieranie wiadomości oraz wynik wysyłania (`SendResult`). Zależy od `common`.
-- `daemon` – demon współbieżny (`MsgDaemon`), rejestr klientów z kolejkami wiadomości (`ClientRegistry`) oraz obsługa połączenia klienta (`ClientHandler`). Zależy od `common`.
+- `daemon` – demon współbieżny (`MsgDaemon`), rejestr klientów (`ClientRegistry`), obsługa połączenia (`ClientHandler`), konfiguracja domen (`DaemonConfig`), routing (`MessageRouter`) oraz kolejki peerów (`PeerOutbox`). Kod produkcyjny zależy od `common`.
 - `examples` – przykładowi klienci: `Client`, `SendClient`, `ReceiveClient`, `RegistrationClient`, `AsyncDemoClient`, `PingServer` i `ForwardServer`. Zależą od `api`.
 
 Po rejestracji klienta demon ma dla jego połączenia dwa niezależne wątki:
@@ -95,13 +99,16 @@ Pierwszy pakiet klienta rejestruje jego adres:
 Potwierdzenie demona:
 
 ```json
-{"type":"REGISTER_RESULT","registrationResult":{"code":"OK","errorMessage":null}}
+{"type":"REGISTER_RESULT","registrationResult":{"code":"OK","errorMessage":null,"address":"alice@dom1"}}
 ```
 
 Możliwe kody odpowiedzi to `OK`, `INVALID_ADDRESS` i `ADDRESS_IN_USE`.
 Adres może należeć tylko do jednego aktywnego klienta danego demona.
-Niepusty adres statyczny jest używany dokładnie w postaci podanej przez klienta;
-demon nie wymaga formatu UUID. Pusty lub zajęty adres powoduje odrzucenie rejestracji.
+Adres statyczny może być podany jako część lokalna (`alice`) albo pełny adres (`alice@dom1`).
+Demon dopisuje własną domenę do krótkiego adresu i zwraca pełny adres w potwierdzeniu.
+Odrzuca adres pusty, zajęty, niepoprawny albo należący do obcej domeny.
+Lokalna część nie musi mieć formatu UUID. Wielkość liter ma znaczenie w części lokalnej;
+domeny są normalizowane do małych liter.
 
 Wątek odczytu API rozpoznaje potwierdzenie po typie pakietu.
 Konstruktor czeka na potwierdzenie przed udostępnieniem API aplikacji.
@@ -113,11 +120,11 @@ Po wykryciu zamknięcia połączenia demon usuwa wpis z rejestru adresów.
 Ten sam format pakietu jest używany w obu kierunkach:
 
 ```json
-{"type":"MESSAGE","message":{"sender":"alice","recipient":"bob","payload":"Cześć!"}}
+{"type":"MESSAGE","message":{"sender":"alice@dom1","recipient":"bob@dom1","payload":"Cześć!"}}
 ```
 
 - `sender` – ustawiany przez API i demona na zarejestrowany adres nadawcy.
-- `recipient` – niepusty adres adresata.
+- `recipient` – pełny adres adresata. API uzupełnia krótki adres domeną własnego demona.
 - `payload` – przesyłane dane (na razie tekst).
 
 Demon dodaje wiadomość do kolejki aktywnego adresata. Jego wątek wysyłania pobiera ją
@@ -135,7 +142,8 @@ od tego klienta ani obsługi innych klientów.
 
 `SendResult.Code.OK` oznacza zapisanie pakietu do połączenia TCP.
 Nie jest potwierdzeniem odczytania wiadomości przez adresata.
-Dostarczenie nadal odbywa się lokalnie, pomiędzy klientami tego samego demona.
+Dostarczenie przez TCP działa obecnie pomiędzy klientami tego samego demona.
+Wiadomości do znanych obcych domen trafiają do `PeerOutbox` i czekają na transport z zadania 24.
 
 Klient w Javie operuje na obiektach:
 
@@ -186,12 +194,19 @@ Konstruktor `new MsgApi(configFile)` generuje nowy UUID na czas danej sesji.
 Konstruktor `new MsgApi(configFile, address)` rejestruje podany adres statyczny,
 który można ponownie wykorzystać po zakończeniu poprzedniej sesji.
 Oba warianty są dostępne również dla obiektu `Config` zamiast ścieżki do pliku.
-Metoda `api.address()` zwraca zarejestrowany adres.
+Metoda `api.address()` zwraca pełny adres potwierdzony przez demona, np. `UUID@dom1`.
+Klient nie musi przechowywać domeny w swoim pliku konfiguracyjnym.
 
 Po kompilacji adres statyczny można przygotować bez uruchamiania demona:
 
 ```bash
 java -cp common/target/classes messaging.common.AddressGenerator
+```
+
+Aby od razu wygenerować pełny adres statyczny dla danej domeny:
+
+```bash
+java -cp common/target/classes messaging.common.AddressGenerator dom1
 ```
 
 Przykład użycia wcześniej zapisanego adresu:
@@ -214,15 +229,40 @@ Demon i klient korzystają z osobnych plików konfiguracyjnych (format `.propert
 | `host`   | Demon: adres IP, na którym nasłuchuje (`0.0.0.0` oznacza wszystkie interfejsy). Klient: adres IP demona, z którym się łączy. | tak |
 | `port`   | Numer portu (1–65535). | tak |
 | `logDir` | Katalog na pliki logów (domyślnie `logs`). | nie |
-| `peers`  | Tylko demon: lista sąsiednich demonów (peerów) w formacie `host:port`, oddzielonych przecinkami, np. `127.0.0.1:5001,127.0.0.1:5002`. Na razie demon zapamiętuje i loguje listę, ale nie łączy się z peerami. | nie |
+| `domain` | Tylko demon: jego unikalna domena, np. `dom1`. | tak, dla demona |
+| `peerPort` | Tylko demon: osobny port dla połączeń innych demonów, różny od `port`. Listener zostanie dodany w zadaniu 24. | tak, dla demona |
+| `route.<domena>` | Tylko demon: endpoint następnego peera, np. `route.dom3=127.0.0.1:6002`. Używamy portu peerów, a nie portu klientów. | nie |
 
 Przykładowe pliki:
 
 - `daemon/config/daemon.properties`
+- `daemon/config/dom2.properties`, `daemon/config/dom3.properties`
 - `examples/config/client.properties`
+- `examples/config/client-dom2.properties`, `examples/config/client-dom3.properties`
 
-W plikach `.properties` należy używać wyłącznie znaków ASCII w komentarzach
-(plik jest odczytywany jako UTF-8).
+Pliki są odczytywane jako UTF-8. Stara lista `peers` została zastąpiona wpisami `route.<domena>`.
+Własna domena nie może występować w tablicy routingu. Kilka domen może wskazywać ten sam endpoint;
+wtedy korzystają z jednej wspólnej kolejki peera. Konfiguracje przykładowe opisują trasę
+między `dom1` i `dom3` przez `dom2`, z trasami również w kierunku odpowiedzi.
+
+## Routing i buforowanie
+
+`MessageRouter.route` jest wspólnym wejściem dla wiadomości od klientów i od innych demonów.
+Wiadomość pochodząca od peera zachowuje pierwotnego nadawcę i końcowego adresata.
+
+| Sytuacja | Działanie |
+|---|---|
+| Własna domena | Dostarczenie do lokalnej kolejki albo istniejącego bufora niezarejestrowanych klientów. |
+| Znana obca domena, peer podłączony | Kolejka `PeerOutbox`; wątek transportu na bieżąco pobiera i wysyła wiadomości. |
+| Znana obca domena, peer odłączony | Ta sama kolejka przechowuje wiadomości. Po połączeniu transport zaczyna je wysyłać w kolejności FIFO. |
+| Nieznana obca domena | Usunięcie wiadomości i wpis w logu. |
+
+Dodawanie do kolejki nie sprawdza flagi połączenia, dzięki czemu reconnect nie może spowodować
+pominięcia wiadomości między sprawdzeniem stanu a zapisem do bufora.
+W razie błędu wysyłania `PeerOutbox.forwardNext` przywraca wiadomość na początek kolejki.
+Kolejki są przechowywane w pamięci, więc nie przetrwają restartu demona.
+
+Kontrakt dla implementacji połączeń z zadania 24 znajduje się w [docs/peer-connections.md](docs/peer-connections.md).
 
 ## Logowanie
 
@@ -341,7 +381,7 @@ W drugim terminalu `SendClient` z czwartym parametrem czeka na odpowiedź (czas 
 java -cp "examples/target/classes:examples/target/dependency/*" messaging.example.SendClient examples/config/client.properties ping "Hello" 3000
 ```
 
-Oczekiwany wynik: `Odpowiedź od ping: Hello`. Ping serwer pomija wiadomości od samego siebie,
+Oczekiwany wynik: `Odpowiedź od ping@dom1: Hello`. Ping serwer pomija wiadomości od samego siebie,
 żeby nie wpaść w nieskończoną pętlę.
 
 ### Forward serwer
@@ -378,10 +418,22 @@ java -cp "examples/target/classes:examples/target/dependency/*" messaging.exampl
 Odbiorca otrzymuje obie wiadomości w kolejności nadania. W logu demona widać wpisy o zapisaniu
 wiadomości w buforze oraz o przeniesieniu ich po rejestracji adresu.
 
+## Testy
+
+```bash
+mvn test
+```
+
+Testy `RoutingTest` sprawdzają konfigurację, rejestrację pełnych adresów, lokalną dostawę,
+bufor niezarejestrowanych klientów, brak trasy, kolejkę peera offline, ponowienie po błędzie zapisu,
+transport aktywny, przekazanie przez pośredni demon i odpowiedź oraz współbieżne dodawanie wiadomości.
+Połączenia klient-demon w testach używają TCP, a połączenia między demonami są symulowane w pamięci.
+Testy są też wykonywane automatycznie przez `mvn clean package dependency:copy-dependencies`.
+
 ## Znane ograniczenia
 
 - Bufor wiadomości dla niezarejestrowanych adresatów nie ma ograniczenia rozmiaru ani czasu przechowywania.
 - Nieodebrane wiadomości z kolejki rozłączającego się klienta są usuwane (i logowane).
 - `SendResult.Code.OK` oznacza zapisanie pakietu do połączenia z demonem, a nie dostarczenie go adresatowi.
-- Peerzy z pliku konfiguracyjnego demona są na razie tylko zapamiętywani i logowani.
-- Brak automatycznych testów; przykładowi klienci służą jako testy ręczne.
+- Połączenia TCP między demonami, connect/reconnect i obsługa jednoczesnych połączeń należą do zadania 24.
+- Do tego czasu zdalne wiadomości pozostają w kolejkach `PeerOutbox`.
