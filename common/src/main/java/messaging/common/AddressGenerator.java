@@ -10,6 +10,11 @@ public final class AddressGenerator {
     }
 
     public static void main(String[] args) {
-        System.out.println(generate());
+        if (args.length > 1) {
+            System.err.println("Użycie: AddressGenerator [domena]");
+            System.exit(1);
+        }
+        String local = generate();
+        System.out.println(args.length == 0 ? local : new Address(local, args[0]));
     }
 }

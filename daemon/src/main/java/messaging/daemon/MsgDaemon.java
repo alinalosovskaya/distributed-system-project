@@ -17,10 +17,11 @@ public class MsgDaemon {
             System.exit(1);
         }
 
-        Config config = Config.load(Path.of(args[0]));
-        ClientRegistry registry = new ClientRegistry();
+        DaemonConfig daemonConfig = DaemonConfig.load(Path.of(args[0]));
+        Config config = daemonConfig.connection();
 
         Logger log = Logs.create(config.logDir().resolve("daemon-" + config.port() + ".log"), true);
+        MessageRouter router = new MessageRouter(daemonConfig, log);
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             log.info("Demon kończy działanie.");
@@ -31,15 +32,18 @@ public class MsgDaemon {
 
             log.info("Demon wystartował, nasłuchuje na " + config.host() + ":" + config.port());
 
-            if (config.peers().isEmpty()) {
-                log.info("Brak skonfigurowanych peerów");
+            log.info("Domena demona: " + daemonConfig.domain());
+            log.info("Port peerów przygotowany w konfiguracji: " + daemonConfig.peerPort()
+                    + " (obsługa połączeń zostanie dodana w zadaniu 24)");
+            if (daemonConfig.routes().isEmpty()) {
+                log.info("Brak skonfigurowanych tras");
             } else {
-                log.info("Skonfigurowani peerzy: " + config.peers());
+                log.info("Tablica routingu: " + daemonConfig.routes());
             }
 
             while (true) {
                 Socket socket = serverSocket.accept();
-                new Thread(() -> ClientHandler.handle(socket, registry, log)).start();
+                new Thread(() -> ClientHandler.handle(socket, router, log)).start();
             }
         } catch (IOException e) {
             log.severe("Demon przestał działać na " + config.host() + ":" + config.port() + ": " + e.getMessage());
