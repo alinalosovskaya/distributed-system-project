@@ -32,16 +32,6 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 
 ## Ostatnie zmiany
 
-**Zadanie 18 z backlogu:** dodano niezależną komunikację w obu kierunkach między klientem a demonem, bez żądania `Request.RECEIVE`.
-
-**Zadanie 22 z backlogu:** dodano `receive(timeoutMillis)`, czyli ograniczenie czasu oczekiwania na wiadomość. Przekroczenie limitu nie zamyka połączenia.
-
-**Zadanie 19 z backlogu:** dodano przykładowego klienta `PingServer`, który odsyła każdą wiadomość do jej nadawcy.
-
-**Zadanie 20 z backlogu:** dodano przykładowego klienta `ForwardServer`, który przesyła każdą wiadomość pod jeden wskazany adres (parametr uruchomienia).
-
-**Zadanie 21 z backlogu:** dodano bufor wiadomości dla niezarejestrowanych adresatów. Gdy adresat się zarejestruje, demon przenosi jego wiadomości z bufora do jego kolejki.
-
 **Zadanie 23 z backlogu:** dodano własną domenę demona, tablicę routingu oraz pełne adresy `adres_lokalny@domena`.
 
 **Zadanie 25 z backlogu:** dodano reguły routingu i kolejki dla zdalnych peerów. Transport tych kolejek przez TCP oraz connect/reconnect zostaną podłączone w zadaniu 24. Obecne testy zastępują połączenia między demonami transportem pamięciowym.
