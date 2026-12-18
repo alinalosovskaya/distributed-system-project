@@ -34,7 +34,7 @@ Celem projektu jest stworzenie prototypu rozproszonego systemu przesyłania wiad
 
 **Zadanie 23 z backlogu:** dodano własną domenę demona, tablicę routingu oraz pełne adresy `adres_lokalny@domena`.
 
-**Zadanie 25 z backlogu:** dodano reguły routingu i kolejki dla zdalnych peerów. Transport tych kolejek przez TCP oraz connect/reconnect zostaną podłączone w zadaniu 24. Obecne testy zastępują połączenia między demonami transportem pamięciowym.
+**Zadanie 25 z backlogu:** dodano routing wiadomości na podstawie domeny adresata, obsługę dostarczania lokalnego oraz kolejki FIFO dla wiadomości oczekujących na wysłanie do peerów. Wiadomości do obcych domen bez wpisu w tablicy routingu są usuwane.
 
 ## Odbiór pakietów różnych typów w dowolnej kolejności
 
